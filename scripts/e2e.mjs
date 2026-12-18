@@ -706,7 +706,11 @@ try {
       assert.equal(s.runsCompleted, 0);
       assert.equal(s.cash, 1000);
       assert.equal(await txt(page, '#btn-start-title'), '开始打捞');
-      await page.click('#btn-start');
+      // Enter on the unfocused menu must start the dive as well (keyboard-only entry).
+      await page.evaluate(() => {
+        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      });
+      await page.keyboard.press('Enter');
       await waitForDive(page, 900);
       assert.equal(await page.evaluate(() => window.__ABYSS__.sim.map.guided), true);
       assert.equal(await page.evaluate(() => window.__ABYSS__.sim.map.seed), GUIDED_SEED);
