@@ -414,4 +414,38 @@ export class AudioEngine {
     });
     this._noise({ dur: 0.9, vol: 0.04, type: 'highpass', freq: 2800, delay: 0.3, attack: 0.3 });
   }
+
+  toolUse(kind = 'oxygen_canister') {
+    if (kind === 'oxygen_canister') {
+      this._noise({ dur: 0.35, vol: 0.11, type: 'highpass', freq: 1800, endFreq: 900, q: 0.8, attack: 0.02 });
+      this._tone({ freq: 420, endFreq: 640, dur: 0.32, type: 'sine', vol: 0.07 });
+      this._tone({ freq: 840, dur: 0.2, type: 'triangle', vol: 0.035, delay: 0.16 });
+    } else if (kind === 'repair_kit') {
+      for (let i = 0; i < 3; i++) this._noise({ dur: 0.07, vol: 0.08, type: 'bandpass', freq: 1300 + i * 120, q: 4, delay: i * 0.085 });
+      [392, 523.3, 659.3].forEach((f, i) => this._tone({ freq: f, dur: 0.24, type: 'triangle', vol: 0.075, delay: 0.27 + i * 0.055 }));
+    } else {
+      this._tone({ freq: 880, endFreq: 660, dur: 0.35, type: 'sine', vol: 0.13 });
+      this._tone({ freq: 1320, endFreq: 990, dur: 0.3, type: 'sine', vol: 0.07, delay: 0.16 });
+      this._tone({ freq: 660, endFreq: 495, dur: 0.4, type: 'sine', vol: 0.05, delay: 0.32 });
+    }
+  }
+
+  resupply() {
+    [392, 523.3, 659.3, 784].forEach((f, i) => this._tone({ freq: f, dur: 0.42, type: 'triangle', vol: 0.08, delay: i * 0.075 }));
+    this._noise({ dur: 0.45, vol: 0.06, type: 'bandpass', freq: 700, endFreq: 1500, q: 1.4, attack: 0.08 });
+    this._tone({ freq: 261.6, dur: 0.7, type: 'sine', vol: 0.06, attack: 0.05 });
+  }
+
+  jellyCharge() {
+    this._tone({ freq: 180, endFreq: 520, dur: 0.85, type: 'sawtooth', vol: 0.07, filterFreq: 900, attack: 0.25 });
+    this._tone({ freq: 1360, endFreq: 1980, dur: 0.8, type: 'sine', vol: 0.04, attack: 0.3 });
+    this._noise({ dur: 0.85, vol: 0.035, type: 'bandpass', freq: 2400, endFreq: 3600, q: 3, attack: 0.35 });
+  }
+
+  jellyShock() {
+    this._noise({ dur: 0.22, vol: 0.22, type: 'highpass', freq: 1200 });
+    this._tone({ freq: 140, endFreq: 60, dur: 0.35, type: 'sawtooth', vol: 0.14, filterFreq: 520 });
+    this._tone({ freq: 1760, endFreq: 880, dur: 0.18, type: 'square', vol: 0.05 });
+    this._noise({ dur: 0.4, vol: 0.07, type: 'bandpass', freq: 3000, endFreq: 800, q: 2, delay: 0.06 });
+  }
 }

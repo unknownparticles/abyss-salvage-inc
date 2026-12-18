@@ -1,5 +1,7 @@
 import { ECONOMY } from './config.js';
 import { ITEM_IDS } from './items.js';
+import { isBiomeId } from './biomes.js';
+import { createEmptyTools, sanitizeTools } from './tools.js';
 import { UPGRADE_KEYS, UPGRADES } from './upgrades.js';
 
 export const SAVE_KEY = 'abyss_salvage_save_v1';
@@ -13,6 +15,8 @@ export function createDefaultSave() {
     debt: ECONOMY.startingDebt,
     debtCleared: false,
     upgrades: { oxygen: 0, sonar: 0, arm: 0 },
+    selectedBiome: 'sulfur_rift',
+    tools: createEmptyTools(),
     discoveredItems: [],
     discoveryCounts: {},
     runsCompleted: 0,
@@ -27,13 +31,16 @@ export function createDefaultSave() {
       totalDistance: 0,
       totalSalvaged: 0,
       totalSonarUses: 0,
-      totalDamageTaken: 0
+      totalDamageTaken: 0,
+      totalToolsUsed: 0,
+      totalSuppliesUsed: 0
     },
     settings: {
       language: 'zh',
       sfx: true,
       music: true,
-      screenShake: true
+      screenShake: true,
+      cinematicFx: true
     }
   };
 }
@@ -63,6 +70,8 @@ export function normalizeSave(raw) {
   for (const key of UPGRADE_KEYS) {
     save.upgrades[key] = Math.min(UPGRADES[key].maxLevel, toCount(raw.upgrades?.[key], 0, 0));
   }
+  save.selectedBiome = isBiomeId(raw.selectedBiome) ? raw.selectedBiome : 'sulfur_rift';
+  save.tools = sanitizeTools(raw.tools);
 
   const discovered = Array.isArray(raw.discoveredItems) ? raw.discoveredItems : [];
   save.discoveredItems = [...new Set(discovered.filter((id) => ITEM_IDS.includes(id)))];
@@ -92,12 +101,15 @@ export function normalizeSave(raw) {
   save.stats.totalSalvaged = toCount(stats.totalSalvaged, 0);
   save.stats.totalSonarUses = toCount(stats.totalSonarUses, 0);
   save.stats.totalDamageTaken = toFiniteNumber(stats.totalDamageTaken, 0, 0);
+  save.stats.totalToolsUsed = toCount(stats.totalToolsUsed, 0);
+  save.stats.totalSuppliesUsed = toCount(stats.totalSuppliesUsed, 0);
 
   const settings = raw.settings && typeof raw.settings === 'object' ? raw.settings : {};
   save.settings.language = settings.language === 'en' ? 'en' : 'zh';
   save.settings.sfx = settings.sfx !== false;
   save.settings.music = settings.music !== false;
   save.settings.screenShake = settings.screenShake !== false;
+  save.settings.cinematicFx = settings.cinematicFx !== false;
 
   return save;
 }

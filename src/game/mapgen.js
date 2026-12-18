@@ -1,30 +1,24 @@
-// Procedural dive map generator: fixed template rules + seeded randomised fixtures + connectivity check.
-import { WORLD, SUB_BASE, CREATURE, ECONOMY, clamp, dist } from '../core/config.js';
+// Procedural dive map generator: biome template + seeded fixtures + connectivity validation.
+import { WORLD, SUB_BASE, CREATURE, clamp, dist } from '../core/config.js';
 import { ITEMS, ITEM_IDS } from '../core/items.js';
 import { RNG } from '../core/rng.js';
+import { BIOMES, BIOME_IDS, getBiome } from '../core/biomes.js';
 
 const CELL = 16;
 const SUB_RADIUS = SUB_BASE.radius;
+const TAU = Math.PI * 2;
 
 const WRECK_NAMES = ['SS MERCURY', 'MV CALYPSO', 'THE RUSTED LADY', 'SS ORPHEUS', 'MV HALCYON', 'THE GLOOM'];
 
-const SCATTER_WEIGHTS = {
-  scrap_metal: 30,
-  copper_coil: 24,
-  old_toolbox: 16,
-  wreck_crate: 5,
-  silverware: 4,
-  gold_watch: 2,
-  ancient_statue: 1,
-  black_box: 1
+const DECOR_KINDS = {
+  sulfur: ['kelp', 'kelp', 'grass', 'coral', 'coral', 'sponge', 'pebble', 'pebble', 'shell', 'anemone', 'bone'],
+  kelp: ['kelp', 'kelp', 'kelp', 'red_kelp', 'red_kelp', 'grass', 'grass', 'coral', 'coral', 'anemone', 'anemone', 'shell', 'sponge', 'pebble'],
+  crystal: ['crystal_spire', 'crystal_spire', 'rune_stone', 'violet_coral', 'violet_coral', 'anemone', 'sponge', 'pebble', 'bone', 'red_kelp', 'grass']
 };
-
-const ROCK_KINDS = ['rock', 'rock', 'basalt', 'basalt', 'red_rock'];
 
 function rotateLocal(ox, oy, angle, along, lateral) {
   const c = Math.cos(angle);
   const s = Math.sin(angle);
-  // +lateral is the right-hand side (downwards when facing +x).
   return [ox + along * c - lateral * s, oy + along * s + lateral * c];
 }
 
@@ -93,8 +87,35 @@ function weightedPick(rng, weights) {
   return entries[entries.length - 1][0];
 }
 
+function inBounds(x, y, margin = 64) {
+  return x >= margin && x <= WORLD.width - margin && y >= margin && y <= WORLD.height - margin;
+}
+
+/** Finds a clear spot near an anchor, first trying a jittered sample then rings around it. */
+function sampleFree(rng, anchor, jitter, test) {
+  const bx = anchor.x + (jitter ? rng.float(-jitter, jitter) : 0);
+  const by = anchor.y + (jitter ? rng.float(-jitter, jitter) : 0);
+  if (test(bx, by)) return { x: bx, y: by };
+  for (let i = 0; i < 36; i++) {
+    const a = rng.float(0, TAU);
+    const r = rng.float(18, 120);
+    const x = bx + Math.cos(a) * r;
+    const y = by + Math.sin(a) * r;
+    if (test(x, y)) return { x, y };
+  }
+  for (const r of [130, 160, 190, 220]) {
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * TAU;
+      const x = bx + Math.cos(a) * r;
+      const y = by + Math.sin(a) * r;
+      if (test(x, y)) return { x, y };
+    }
+  }
+  return null;
+}
+
 function isClearForRock(map, rock, opts) {
-  const { spawn, waypoints, vents, ruin, wreckSpots } = opts;
+  const { spawn, waypoints, vents, ruin, wreckSpots, stations, jellies } = opts;
   const margin = 66;
   if (rock.x - rock.r < margin || rock.x + rock.r > WORLD.width - margin) return false;
   if (rock.y - rock.r < margin || rock.y + rock.r > WORLD.height - margin) return false;
@@ -112,6 +133,12 @@ function isClearForRock(map, rock, opts) {
   for (const v of vents) {
     if (dist(rock.x, rock.y, v.x, v.y) < rock.r + 66) return false;
   }
+  for (const s of stations) {
+    if (dist(rock.x, rock.y, s.x, s.y) < rock.r + 78) return false;
+  }
+  for (const jl of jellies) {
+    if (dist(rock.x, rock.y, jl.x, jl.y) < rock.r + 46) return false;
+  }
   for (const other of map.rocks) {
     const d = dist(rock.x, rock.y, other.x, other.y);
     if (d < (rock.r + other.r) * 0.72) return false;
@@ -121,60 +148,106 @@ function isClearForRock(map, rock, opts) {
 
 function scatterSpot(rng, bounds, map, spawn, waypoints) {
   const { xMin, xMax, yMin, yMax, clearance = 46 } = bounds;
-  for (let i = 0; i < 50; i++) {
+  for (let i = 0; i < 60; i++) {
     const x = rng.float(xMin, xMax);
     const y = rng.float(yMin, yMax);
+    if (!inBounds(x, y, 70)) continue;
     if (dist(x, y, spawn.x, spawn.y) < 120) continue;
     if (dist(x, y, map.ruins[0].x, map.ruins[0].y) < 150) continue;
     if (waypoints.some((w) => dist(x, y, w.x, w.y) < 58)) continue;
     if (map.wrecks.some((w) => w.collision.some((o) => dist(x, y, o.x, o.y) < o.r + clearance + 14))) continue;
     if (map.loot.some((l) => dist(x, y, l.x, l.y) < 42)) continue;
+    if (map.supplyStations.some((s) => dist(x, y, s.x, s.y) < 86)) continue;
+    if (map.jellies.some((j) => dist(x, y, j.x, j.y) < 62)) continue;
     if (map.obstacles.some((o) => dist(x, y, o.x, o.y) < o.r + clearance)) continue;
     return { x, y };
   }
   return null;
 }
 
-function addDecor(map, rng) {
-  const kinds = ['kelp', 'kelp', 'grass', 'coral', 'coral', 'sponge', 'pebble', 'pebble', 'shell', 'anemone', 'bone'];
-  const target = 148 + rng.int(0, 24);
+function addDecor(map, rng, biome) {
+  const kinds = DECOR_KINDS[biome.decorMode] || DECOR_KINDS.sulfur;
+  const target = biome.decorMode === 'kelp' ? 218 + rng.int(0, 24) : biome.decorMode === 'crystal' ? 184 + rng.int(0, 20) : 148 + rng.int(0, 24);
   let attempts = 0;
   while (map.decor.length < target && attempts < target * 4) {
     attempts++;
     const x = rng.float(38, WORLD.width - 38);
     const y = rng.float(38, WORLD.height - 38);
-    // Keep spawn pad and immediate wreck decks tidy.
     if (dist(x, y, map.spawn.x, map.spawn.y) < 95) continue;
+    // Do not bury supply stations or jellies under dense kelp/rune decorations.
+    if (map.supplyStations.some((s) => dist(x, y, s.x, s.y) < 64)) continue;
+    if (map.jellies.some((j) => dist(x, y, j.x, j.y) < 52)) continue;
     const inDanger = dist(x, y, map.danger.x, map.danger.y) < 235;
+    const inRuin = dist(x, y, map.ruins[0].x, map.ruins[0].y) < 195;
     let kind = rng.pick(kinds);
     if (inDanger && (kind === 'coral' || kind === 'kelp') && rng.chance(0.55)) kind = rng.pick(['bone', 'red_kelp', 'anemone']);
-    if (dist(x, y, map.ruins[0].x, map.ruins[0].y) < 190 && rng.chance(0.5)) kind = rng.pick(['rune_stone', 'violet_coral', 'anemone']);
+    if (inRuin && biome.decorMode !== 'crystal' && rng.chance(0.55)) kind = rng.pick(['rune_stone', 'violet_coral', 'anemone']);
+    if (inRuin && biome.decorMode === 'crystal' && rng.chance(0.45)) kind = rng.pick(['crystal_spire', 'violet_coral', 'rune_stone']);
     map.decor.push({
       kind,
       x,
       y,
-      size: rng.float(0.7, 1.45),
+      size: rng.float(0.7, 1.45) * (biome.decorMode === 'kelp' && (kind === 'kelp' || kind === 'red_kelp') ? 1.15 : 1),
       rot: rng.float(-0.5, 0.5),
-      phase: rng.float(0, Math.PI * 2),
+      phase: rng.float(0, TAU),
       seed: rng.int(1, 999999)
     });
   }
 }
 
-function buildMap(rawSeed, guided, legendaryGuaranteed, attempt) {
-  const rng = new RNG(`abyss:${rawSeed}:${attempt}`);
+function placeStations(map, biome, rng, spawn) {
+  const stations = [];
+  for (let i = 0; i < biome.stationAnchors.length; i++) {
+    const anchor = biome.stationAnchors[i];
+    const test = (x, y) => {
+      if (!inBounds(x, y, 82)) return false;
+      if (dist(x, y, spawn.x, spawn.y) < 300) return false;
+      if (dist(x, y, map.ruins[0].x, map.ruins[0].y) < 172) return false;
+      if (map.wrecks.some((w) => w.collision.some((o) => dist(x, y, o.x, o.y) < o.r + 74))) return false;
+      if (stations.some((s) => dist(x, y, s.x, s.y) < 250)) return false;
+      if (map.jellies.some((j) => dist(x, y, j.x, j.y) < 74)) return false;
+      return true;
+    };
+    const spot = sampleFree(rng, anchor, biome.stationJitter || 0, test);
+    if (spot) stations.push({ id: `supply_${i + 1}`, x: Math.round(spot.x * 10) / 10, y: Math.round(spot.y * 10) / 10, r: 86, used: false });
+  }
+  return stations;
+}
+
+function placeJellies(map, biome, rng, spawn) {
+  const jellies = [];
+  for (let i = 0; i < biome.jellyAnchors.length; i++) {
+    const anchor = biome.jellyAnchors[i];
+    const test = (x, y) => {
+      if (!inBounds(x, y, 70)) return false;
+      if (dist(x, y, spawn.x, spawn.y) < 270) return false;
+      if (dist(x, y, map.ruins[0].x, map.ruins[0].y) < 180) return false;
+      if (map.wrecks.some((w) => w.collision.some((o) => dist(x, y, o.x, o.y) < o.r + 70))) return false;
+      if (map.supplyStations.some((s) => dist(x, y, s.x, s.y) < 76)) return false;
+      if (jellies.some((j) => dist(x, y, j.x, j.y) < 120)) return false;
+      return true;
+    };
+    const spot = sampleFree(rng, anchor, biome.jellyJitter || 0, test);
+    if (spot) jellies.push({ id: `jelly_${i + 1}`, x: Math.round(spot.x * 10) / 10, y: Math.round(spot.y * 10) / 10 });
+  }
+  return jellies;
+}
+
+function buildMap(rawSeed, guided, legendaryGuaranteed, attempt, biome) {
+  const streamKey = biome.id === 'sulfur_rift' ? `abyss:${rawSeed}:${attempt}` : `abyss:${biome.id}:${rawSeed}:${attempt}`;
+  const rng = new RNG(streamKey);
   const j = (amp) => (guided ? 0 : rng.float(-amp, amp));
   const spawn = { x: 228, y: 640 };
 
-  const w1x = 690 + j(46);
-  const w1y = 495 + j(48);
-  const w1a = -0.24 + j(0.1);
-  const w2x = 1090 + j(42);
-  const w2y = 325 + j(34);
-  const w2a = 0.18 + j(0.1);
-  const ruinX = 1705 + j(42);
-  const ruinY = 400 + j(36);
-  const danger = { x: 1125 + j(34), y: 820 + j(30), r: 236 };
+  const w1x = biome.w1.x + j(biome.w1.jx);
+  const w1y = biome.w1.y + j(biome.w1.jy);
+  const w1a = biome.w1.angle + j(biome.w1.ja);
+  const w2x = biome.w2.x + j(biome.w2.jx);
+  const w2y = biome.w2.y + j(biome.w2.jy);
+  const w2a = biome.w2.angle + j(biome.w2.ja);
+  const ruinX = biome.ruin.x + j(biome.ruin.jx);
+  const ruinY = biome.ruin.y + j(biome.ruin.jy);
+  const danger = { x: biome.danger.x + j(biome.danger.jx), y: biome.danger.y + j(biome.danger.jy), r: 236 };
 
   const wrecks = [
     buildWreck(w1x, w1y, w1a, WRECK_NAMES[0], rng.int(1, 99999)),
@@ -182,15 +255,13 @@ function buildMap(rawSeed, guided, legendaryGuaranteed, attempt) {
   ];
   const ruin = buildRuin(ruinX, ruinY);
 
-  // Anglerfish patrol loop: hovers around the danger zone and brushes the northern wreck on each lap.
-  const wpOffsets = [
-    [-55, 10],
-    [155, -38],
-    [212, -196],
-    [48, -268],
-    [-92, -138]
-  ];
-  const waypoints = wpOffsets.map(([dx, dy]) => ({ x: danger.x + dx, y: danger.y + dy }));
+  const useWarden = biome.primary === 'warden';
+  const wpCenter = useWarden ? { x: ruinX, y: ruinY } : danger;
+  const wpOffsets = useWarden ? biome.wardenRing : biome.waypointOffsets;
+  const waypoints = wpOffsets.map(([dx, dy]) => ({
+    x: clamp(wpCenter.x + dx, 80, WORLD.width - 80),
+    y: clamp(wpCenter.y + dy, 80, WORLD.height - 80)
+  }));
   const vents = [
     { x: danger.x - 10, y: danger.y + 20, r: 30 },
     { x: danger.x + 70, y: danger.y - 30, r: 20 },
@@ -199,6 +270,9 @@ function buildMap(rawSeed, guided, legendaryGuaranteed, attempt) {
 
   const map = {
     seed: rawSeed,
+    biome: biome.id,
+    palette: biome.palette,
+    zoneLabel: biome.zoneLabel,
     guided,
     legendaryGuaranteed,
     attempt,
@@ -217,29 +291,35 @@ function buildMap(rawSeed, guided, legendaryGuaranteed, attempt) {
     obstacles: [],
     loot: [],
     decor: [],
+    supplyStations: [],
+    jellies: [],
     zones: [
       { type: 'safe', x: spawn.x, y: spawn.y, r: 245 },
-      { type: 'explore', x: 520, y: 650, r: 340 },
+      { type: 'explore', x: biome.explore.x, y: biome.explore.y, r: biome.explore.r },
       { type: 'wreck', x: wrecks[0].x, y: wrecks[0].y, r: 168 },
       { type: 'danger', x: danger.x, y: danger.y, r: danger.r },
       { type: 'wreck', x: wrecks[1].x, y: wrecks[1].y, r: 168 },
       { type: 'ruin', x: ruin.x, y: ruin.y, r: 206 }
     ],
     creature: {
+      type: biome.primary,
       x: waypoints[0].x,
       y: waypoints[0].y,
       waypoints: waypoints.map((w) => ({ ...w })),
-      seed: rng.int(1, 999999)
+      seed: rng.int(1, 999999),
+      home: useWarden ? { x: ruinX, y: ruinY } : null,
+      territoryRadius: useWarden ? 330 : 0
     },
     legendaryLootUid: null,
     connectivity: null
   };
 
-  // Seed the fixed structures so loot/rock placement can honour them.
   map.obstacles = buildAllObstacles(map);
+  map.supplyStations = placeStations(map, biome, rng, spawn);
+  map.jellies = placeJellies(map, biome, rng, spawn);
 
   if (guided) {
-    // ---- Guided first dive: designed beats from GDD §4.1 ----
+    // ---- Guided first dive: designed beats from GDD §4.1 (sulfur rift) ----
     addWreckLoot(
       map,
       wrecks[0],
@@ -267,7 +347,6 @@ function buildMap(rawSeed, guided, legendaryGuaranteed, attempt) {
     map.loot[map.loot.length - 1].uid = 'loot_relic';
     map.legendaryLootUid = 'loot_relic';
     addLoot(map, 'deep_crystal', danger.x + 150, danger.y + 106, 'danger');
-    // Starter trail: sonar from spawn immediately pings the first two.
     addLoot(map, 'scrap_metal', 345, 596, 'scatter');
     addLoot(map, 'copper_coil', 356, 704, 'scatter');
     addLoot(map, 'scrap_metal', 505, 716, 'scatter');
@@ -275,7 +354,8 @@ function buildMap(rawSeed, guided, legendaryGuaranteed, attempt) {
     addLoot(map, 'old_toolbox', 842, 628, 'scatter');
     addLoot(map, 'scrap_metal', 890, 430, 'scatter');
   } else {
-    // ---- Random dives: seeded composition inside the same ruleset ----
+    // ---- Random dives: seeded composition, biome-biased ----
+    const bias = biome.lootBias;
     const commons = ['scrap_metal', 'copper_coil', 'old_toolbox'];
     const fines = ['wreck_crate', 'silverware'];
     const rares = ['gold_watch', 'ancient_statue', 'black_box'];
@@ -284,7 +364,8 @@ function buildMap(rawSeed, guided, legendaryGuaranteed, attempt) {
     const w1Common1 = weighted({ scrap_metal: 34, copper_coil: 28, old_toolbox: 18 });
     const w1Common2 = weighted({ scrap_metal: 34, copper_coil: 28, old_toolbox: 18 });
     const w1Fine = rng.pick(fines);
-    const w1Rare = rng.chance(0.62) ? rng.pick(rares) : rng.pick(commons);
+    const w1RareChance = bias === 'crystal' ? 0.78 : bias === 'kelp' ? 0.72 : 0.62;
+    const w1Rare = rng.chance(w1RareChance) ? rng.pick(rares) : rng.pick(bias === 'kelp' ? fines : commons);
     addWreckLoot(
       map,
       wrecks[0],
@@ -299,7 +380,8 @@ function buildMap(rawSeed, guided, legendaryGuaranteed, attempt) {
 
     const w2Fine = rng.pick(fines);
     const w2Rare = rng.pick(rares);
-    const w2Other = rng.chance(0.55) ? rng.pick(rares) : rng.pick([...fines, ...commons]);
+    const w2OtherChance = bias === 'sulfur_rift' ? 0.55 : 0.68;
+    const w2Other = rng.chance(w2OtherChance) ? rng.pick(rares) : rng.pick(bias === 'kelp' ? [...fines, 'old_toolbox'] : [...fines, ...commons]);
     const w2Common = rng.pick(commons);
     addWreckLoot(
       map,
@@ -319,42 +401,42 @@ function buildMap(rawSeed, guided, legendaryGuaranteed, attempt) {
       addLoot(map, 'ancient_relic', ruin.x - 4, ruin.y + 88, 'ruin', { legendary: true });
       map.loot[map.loot.length - 1].uid = 'loot_relic';
       map.legendaryLootUid = 'loot_relic';
-      const extraRare = rng.pick(['ancient_statue', 'black_box', 'gold_watch', 'deep_crystal']);
+      const extraRare = bias === 'crystal' ? 'deep_crystal' : bias === 'kelp' ? rng.pick(['ancient_statue', 'silverware', 'black_box']) : rng.pick(['ancient_statue', 'black_box', 'gold_watch', 'deep_crystal']);
       addLoot(map, extraRare, ruin.x + 86, ruin.y + 72, 'ruin');
     } else {
-      const extraRare = rng.pick(['ancient_statue', 'black_box', 'gold_watch']);
+      const extraRare = bias === 'kelp' ? rng.pick(['silverware', 'ancient_statue', 'gold_watch']) : rng.pick(['ancient_statue', 'black_box', 'gold_watch']);
       addLoot(map, extraRare, ruin.x - 4, ruin.y + 88, 'ruin');
       addLoot(map, 'deep_crystal', ruin.x + 86, ruin.y + 72, 'ruin');
     }
-    addLoot(map, rng.chance(0.7) ? 'deep_crystal' : 'ancient_statue', danger.x + 150, danger.y + 106, 'danger');
+    let dangerBait;
+    if (bias === 'crystal') dangerBait = 'deep_crystal';
+    else if (bias === 'kelp') dangerBait = rng.chance(0.45) ? 'deep_crystal' : rng.pick(['silverware', 'black_box', 'ancient_statue']);
+    else dangerBait = rng.chance(0.7) ? 'deep_crystal' : 'ancient_statue';
+    addLoot(map, dangerBait, danger.x + 150, danger.y + 106, 'danger');
 
-    const scatterRegions = [
-      { xMin: 300, xMax: 450, yMin: 470, yMax: 810 },
-      { xMin: 330, xMax: 560, yMin: 400, yMax: 880 },
-      { xMin: 450, xMax: 820, yMin: 560, yMax: 900 },
-      { xMin: 460, xMax: 860, yMin: 170, yMax: 400 },
-      { xMin: 800, xMax: 1020, yMin: 470, yMax: 680 },
-      { xMin: 1260, xMax: 1580, yMin: 180, yMax: 380 },
-      { xMin: 1400, xMax: 1850, yMin: 780, yMax: 1080 },
-      { xMin: 760, xMax: 1040, yMin: 120, yMax: 280 }
-    ];
-    for (const region of scatterRegions) {
+    const scatterWeights = biome.scatterWeights || BIOMES.sulfur_rift.scatterWeights;
+    for (const region of biome.scatterRegions) {
       const spot = scatterSpot(rng, region, map, spawn, waypoints);
       if (!spot) continue;
-      const type = weightedPick(rng, SCATTER_WEIGHTS);
+      const type = weightedPick(rng, scatterWeights);
       addLoot(map, type, spot.x, spot.y, 'scatter');
     }
   }
 
   // ---- Rocks ----
   const wreckSpots = wrecks.flatMap((w) => w.collision.map((c) => [c.x, c.y]));
+  const rockKinds = [];
+  for (const [kind, count] of Object.entries(biome.rockBias)) {
+    for (let i = 0; i < count; i++) rockKinds.push(kind);
+  }
   let rockAttempts = 0;
   const baseObstacleCount = map.obstacles.length;
-  const rockTarget = guided ? 25 : 24 + rng.int(0, 6);
-  while (map.obstacles.length < baseObstacleCount + rockTarget && rockAttempts < 1600) {
+  const rockTarget = (guided ? 25 : biome.rockTarget) + (biome.rockExtra ? rng.int(0, biome.rockExtra) : 0);
+  const rockOpts = { spawn, waypoints, vents, ruin, wreckSpots, stations: map.supplyStations, jellies: map.jellies };
+  while (map.obstacles.length < baseObstacleCount + rockTarget && rockAttempts < 2400) {
     rockAttempts++;
-    const kind = rng.pick(ROCK_KINDS);
-    const radius = kind === 'basalt' ? rng.float(42, 60) : rng.float(22, 46);
+    const kind = rng.pick(rockKinds);
+    const radius = kind === 'basalt' ? rng.float(42, 60) : kind === 'red_rock' ? rng.float(28, 50) : rng.float(22, 46);
     const rock = {
       x: rng.float(0, WORLD.width),
       y: rng.float(0, WORLD.height),
@@ -363,13 +445,12 @@ function buildMap(rawSeed, guided, legendaryGuaranteed, attempt) {
       seed: rng.int(1, 999999),
       solid: true
     };
-    if (!isClearForRock(map, rock, { spawn, waypoints, vents, ruin, wreckSpots })) continue;
+    if (!isClearForRock(map, rock, rockOpts)) continue;
     map.rocks.push(rock);
     map.obstacles.push(rock);
   }
 
-  // A handful of decorative non-solid rubble piles for texture.
-  addDecor(map, rng);
+  addDecor(map, rng, biome);
 
   map.zones.forEach((z, i) => {
     z.id = `zone_${i}`;
@@ -443,18 +524,13 @@ export function analyzeConnectivity(map, options = {}) {
     }
   }
 
-  // Precompute reachable cell centres (small grid, cheap enough).
-  const reachable = [];
   let reachableCells = 0;
   let totalFree = 0;
   for (let gy = 0; gy < rows; gy++) {
     for (let gx = 0; gx < cols; gx++) {
       const idx = gy * cols + gx;
       if (!blocked[idx]) totalFree++;
-      if (visited[idx]) {
-        reachableCells++;
-        reachable.push([(gx + 0.5) * cell, (gy + 0.5) * cell]);
-      }
+      if (visited[idx]) reachableCells++;
     }
   }
 
@@ -477,19 +553,20 @@ export function analyzeConnectivity(map, options = {}) {
 
   const unreachableLoot = [];
   for (const item of map.loot) {
-    // Any reachable cell within the standard arm reach validates the item.
     if (!hasReachableWithin(item.x, item.y, armReach + item.size * 2)) {
       unreachableLoot.push(item.uid);
     }
   }
   const extractionReachable = hasReachableWithin(map.extraction.x, map.extraction.y, map.extraction.r - 12);
   const creatureReachable = map.creature.waypoints.every((wp) => hasReachableWithin(wp.x, wp.y, CREATURE.radius + 34));
+  const stationsReachable = (map.supplyStations || []).every((s) => hasReachableWithin(s.x, s.y, s.r - 14));
 
   return {
-    ok: spawnReachable && extractionReachable && unreachableLoot.length === 0 && creatureReachable,
+    ok: spawnReachable && extractionReachable && unreachableLoot.length === 0 && creatureReachable && stationsReachable,
     spawnReachable,
     extractionReachable,
     creatureReachable,
+    stationsReachable,
     unreachableLoot,
     reachableCells,
     totalFree,
@@ -500,14 +577,15 @@ export function analyzeConnectivity(map, options = {}) {
 /**
  * Generate a complete, validated dive map.
  * @param {string|number} seed
- * @param {{guided?: boolean, legendaryGuaranteed?: boolean}} options
+ * @param {{guided?: boolean, legendaryGuaranteed?: boolean, biome?: string}} options
  */
 export function generateMap(seed, options = {}) {
   const guided = Boolean(options.guided);
   const legendaryGuaranteed = Boolean(options.legendaryGuaranteed);
+  const biome = getBiome(options.biome);
   let last = null;
-  for (let attempt = 0; attempt < 12; attempt++) {
-    const map = buildMap(seed, guided, legendaryGuaranteed, attempt);
+  for (let attempt = 0; attempt < 16; attempt++) {
+    const map = buildMap(seed, guided, legendaryGuaranteed, attempt, biome);
     const connectivity = analyzeConnectivity(map);
     map.connectivity = connectivity;
     last = map;
@@ -529,6 +607,7 @@ export function zoneForPoint(map, x, y) {
 export function describeMapForTests(map) {
   return {
     seed: map.seed,
+    biome: map.biome,
     guided: map.guided,
     loot: map.loot.length,
     rocks: map.rocks.length,
@@ -537,4 +616,4 @@ export function describeMapForTests(map) {
   };
 }
 
-export { ITEM_IDS, ECONOMY };
+export { ITEM_IDS, BIOME_IDS };

@@ -1,6 +1,8 @@
 // Pure gameplay simulation: no DOM, no canvas, no audio. Runs identically in the browser and Node tests.
 import { SUB_BASE, CREATURE, clamp, dist, angleDiff, easeOutCubic } from '../core/config.js';
 import { ITEMS } from '../core/items.js';
+import { TOOLS, TOOL_MAX, sanitizeTools, createEmptyTools } from '../core/tools.js';
+import { SUPPLY } from '../core/tools.js';
 
 const TAU = Math.PI * 2;
 
@@ -21,18 +23,47 @@ export function segmentBlocked(ax, ay, bx, by, obstacles, factor = 0.82) {
   return false;
 }
 
+export const CREATURE_TYPES = Object.freeze({
+  anglerfish: { ...CREATURE },
+  warden: {
+    ...CREATURE,
+    lightDetect: 220,
+    darkDetect: 120,
+    proximityDetect: 70,
+    patrolSpeed: 42,
+    suspiciousSpeed: 70,
+    chaseSpeed: 130,
+    searchSpeed: 70,
+    returnSpeed: 80,
+    touchDamage: 30,
+    loseTime: 3.5,
+    alertTime: 0.45,
+    searchTime: 3.5,
+    biteRecover: 1.5,
+    radius: 46,
+    attackRange: 60,
+    territoryRadius: 330
+  }
+});
+
 function makeCreature(def) {
-  const waypoints = def.waypoints.map((w) => ({ x: w.x, y: w.y }));
+  const waypoints = (def.waypoints || [{ x: 0, y: 0 }]).map((w) => ({ x: w.x, y: w.y }));
   const first = waypoints[0];
+  const type = def.type || 'anglerfish';
+  const cfg = CREATURE_TYPES[type] || CREATURE_TYPES.anglerfish;
   return {
+    type,
+    cfg,
     x: first.x,
     y: first.y,
     angle: 0,
-    radius: CREATURE.radius,
+    radius: cfg.radius,
     state: 'patrol',
     stateTime: 0,
     waypointIndex: 1 % waypoints.length,
     waypoints,
+    home: def.home ? { x: def.home.x, y: def.home.y } : null,
+    territoryRadius: def.territoryRadius || cfg.territoryRadius || 0,
     lastSeen: { x: first.x, y: first.y },
     investigate: { x: first.x, y: first.y },
     searchOrigin: { x: first.x, y: first.y },
@@ -49,6 +80,33 @@ function makeCreature(def) {
   };
 }
 
+function makeJelly(def, index) {
+  return {
+    type: 'jelly',
+    id: def.id || `jelly_${index}`,
+    x: def.x,
+    y: def.y,
+    homeX: def.x,
+    homeY: def.y,
+    angle: 0,
+    radius: 22,
+    pulseRadius: 100,
+    anchor: { x: def.x, y: def.y },
+    wander: index % 2 === 0 ? 1 : -1,
+    phase: index * 1.71 + 0.4,
+    driftRadius: 32,
+    state: 'idle', // idle | charging | cooldown
+    stateTime: 0,
+    chargeTimer: 0,
+    cooldown: 0,
+    dischargeTimer: 0,
+    detection: 0,
+    radiusHint: 100
+  };
+}
+
+const EMPTY_CREATURE_CFG = CREATURE;
+
 function makeFloatsLookup(items) {
   const map = new Map();
   for (const item of items) map.set(item.uid, item);
@@ -60,9 +118,10 @@ export class DiveSim {
    * @param {object} map - generated map from generateMap()
    * @param {object} shipStats - from getSubStats(save.upgrades)
    */
-  constructor(map, shipStats) {
+  constructor(map, shipStats, options = {}) {
     this.map = map;
     this.shipStats = shipStats;
+    this.cinematic = options.cinematic !== false;
     this.time = 0;
     this.status = 'diving'; // 'diving' | 'extracted' | 'oxygen' | 'hull'
     this.failReason = null;
@@ -106,6 +165,11 @@ export class DiveSim {
     }));
     this.itemsByUid = makeFloatsLookup(this.items);
     this.creatures = [makeCreature(map.creature)];
+    for (const j of (map.jellies || [])) this.creatures.push(makeJelly(j, this.creatures.length));
+    this.tools = sanitizeTools(options.tools);
+    this.toolsUsed = createEmptyTools();
+    this.decoys = [];
+    this.stations = (map.supplyStations || []).map((st) => ({ ...st, used: false }));
 
     this.effects = {
       sonarWaves: [],
@@ -132,7 +196,11 @@ export class DiveSim {
       itemsSalvaged: 0,
       sonarUses: 0,
       damageTaken: 0,
-      boostUses: 0
+      boostUses: 0,
+      suppliesUsed: 0,
+      toolsUsed: 0,
+      decoysDeployed: 0,
+      jellyShocks: 0
     };
     this.warned = { oxygenLow: false, oxygenCritical: false, hullLow: false, hullCritical: false };
     this._lastMove = { x: 0, y: 0 };
@@ -208,8 +276,9 @@ export class DiveSim {
   }
 
   /** Current maximum range at which the creature can notice the sub (for HUD / debugging). */
-  getCreatureSenseRange() {
-    return this.sub.lightOn ? CREATURE.lightDetect : CREATURE.darkDetect;
+  getCreatureSenseRange(cr = this.creatures[0]) {
+    const cfg = cr && cr.cfg ? cr.cfg : EMPTY_CREATURE_CFG;
+    return this.sub.lightOn ? cfg.lightDetect : cfg.darkDetect;
   }
 
   // --------------------------------------------------------------- actions
@@ -282,9 +351,13 @@ export class DiveSim {
     if (dist(s.x, s.y, this.map.danger.x, this.map.danger.y) <= range + 70) {
       this.effects.structurePings.push({ kind: 'danger', x: this.map.danger.x, y: this.map.danger.y, age: 0, life: 5.5, delay: delayFor(this.map.danger.x, this.map.danger.y), color: '#E45C4C' });
     }
-    for (const cr of this.creatures) {
-      if (cr.state !== 'chase' && dist(s.x, s.y, cr.x, cr.y) <= range + 70) {
-        this.effects.structurePings.push({ kind: 'creature', x: cr.x, y: cr.y, age: 0, life: 4.2, delay: delayFor(cr.x, cr.y), color: '#E45C4C', track: true });
+    const primary = this.creatures[0];
+    if (primary && primary.state !== 'chase' && dist(s.x, s.y, primary.x, primary.y) <= range + 70) {
+      this.effects.structurePings.push({ kind: 'creature', x: primary.x, y: primary.y, age: 0, life: 4.2, delay: delayFor(primary.x, primary.y), color: '#E45C4C', track: true });
+    }
+    for (const st of this.stations) {
+      if (!st.used && dist(s.x, s.y, st.x, st.y) <= range + 60) {
+        this.effects.structurePings.push({ kind: 'supply', x: st.x, y: st.y, age: 0, life: 5.5, delay: delayFor(st.x, st.y), color: '#F2B84B' });
       }
     }
 
@@ -364,6 +437,99 @@ export class DiveSim {
     return { ok: true, uid: target.uid, duration };
   }
 
+  // --------------------------------------------------------------- tools & supplies
+
+  getNearbyStation() {
+    if (this.status !== 'diving' || this.extracting) return null;
+    const s = this.sub;
+    for (const st of this.stations) {
+      if (!st.used && dist(s.x, s.y, st.x, st.y) <= st.r) return st;
+    }
+    return null;
+  }
+
+  useSupplyStation() {
+    if (this.status !== 'diving' || this.extracting) return { ok: false, reason: 'busy' };
+    const st = this.getNearbyStation();
+    if (!st) return { ok: false, reason: 'far' };
+    const s = this.sub;
+    const stats = this.shipStats;
+    const hullGain = Math.max(0, Math.min(SUPPLY.hull, stats.maxHull - s.hull));
+    const oxygenGain = Math.max(0, Math.min(SUPPLY.oxygen, stats.maxOxygen - s.oxygen));
+    const decoyGain = this.tools.decoy_beacon < TOOL_MAX ? SUPPLY.decoy : 0;
+    s.hull = Math.min(stats.maxHull, s.hull + SUPPLY.hull);
+    s.oxygen = Math.min(stats.maxOxygen, s.oxygen + SUPPLY.oxygen);
+    this.tools.decoy_beacon = Math.min(TOOL_MAX, this.tools.decoy_beacon + SUPPLY.decoy);
+    st.used = true;
+    this.stats.suppliesUsed++;
+    this.effects.rings.push({ x: st.x, y: st.y, age: 0, life: 0.8, startR: 14, endR: 128, color: '#8fffe0', width: 4 });
+    this.effects.particles.push(...Array.from({ length: 16 }, () => ({ x: s.x + (Math.random() - 0.5) * 26, y: s.y + (Math.random() - 0.5) * 26, vx: (Math.random() - 0.5) * 70, vy: (Math.random() - 0.5) * 70, age: 0, life: 0.6 + Math.random() * 0.4, size: 1.4 + Math.random() * 2, color: Math.random() > 0.35 ? '#8fffe0' : '#ffe39a', drag: 2.2, gravity: 0 })));
+    this.spawnFloatingText(s.x, s.y - 26, 'SUPPLY', '#8fffe0', 18);
+    this.emit('supply_used', { id: st.id, x: st.x, y: st.y, hull: Math.round(hullGain), oxygen: Math.round(oxygenGain), decoy: decoyGain });
+    return { ok: true, hull: Math.round(hullGain), oxygen: Math.round(oxygenGain), decoy: decoyGain };
+  }
+
+  useTool(type) {
+    if (this.status !== 'diving' || this.extracting) return { ok: false, reason: 'busy' };
+    const def = TOOLS[type];
+    if (!def) return { ok: false, reason: 'unknown' };
+    if ((this.tools[type] || 0) <= 0) {
+      this.emit('tool_denied', { tool: type, reason: 'empty' });
+      return { ok: false, reason: 'empty' };
+    }
+    const s = this.sub;
+    const stats = this.shipStats;
+    if (type === 'oxygen_canister') {
+      if (s.oxygen >= stats.maxOxygen - 0.5) {
+        this.emit('tool_denied', { tool: type, reason: 'full' });
+        return { ok: false, reason: 'full' };
+      }
+      const before = s.oxygen;
+      s.oxygen = Math.min(stats.maxOxygen, s.oxygen + def.oxygen);
+      const amount = Math.round(s.oxygen - before);
+      this.tools[type]--;
+      this.toolsUsed[type]++;
+      this.stats.toolsUsed++;
+      this.spawnFloatingText(s.x, s.y - 26, `+O₂ ${amount}s`, '#8fffe0', 17);
+      this.effects.rings.push({ x: s.x, y: s.y, age: 0, life: 0.5, startR: 12, endR: 66, color: '#8fffe0', width: 2.5 });
+      this.emit('tool_used', { tool: type, amount });
+      return { ok: true, type, amount };
+    }
+    if (type === 'repair_kit') {
+      if (s.hull >= stats.maxHull - 0.01) {
+        this.emit('tool_denied', { tool: type, reason: 'full' });
+        return { ok: false, reason: 'full' };
+      }
+      const before = s.hull;
+      s.hull = Math.min(stats.maxHull, s.hull + def.hull);
+      const amount = Math.round(s.hull - before);
+      this.tools[type]--;
+      this.toolsUsed[type]++;
+      this.stats.toolsUsed++;
+      this.spawnFloatingText(s.x, s.y - 26, `+HULL ${amount}`, '#b9f2ae', 17);
+      this.effects.rings.push({ x: s.x, y: s.y, age: 0, life: 0.55, startR: 12, endR: 72, color: '#b9f2ae', width: 2.5 });
+      this.spawnParticles(s.x, s.y, 10, ['#b9f2ae', '#e8ffb0', '#ffe39a'], 110, 0.5);
+      this.emit('tool_used', { tool: type, amount });
+      return { ok: true, type, amount };
+    }
+    // decoy_beacon
+    if (this.decoys.length >= 1) {
+      this.emit('tool_denied', { tool: type, reason: 'active' });
+      return { ok: false, reason: 'active' };
+    }
+    this.tools[type]--;
+    this.toolsUsed[type]++;
+    this.stats.toolsUsed++;
+    this.stats.decoysDeployed++;
+    const decoy = { x: s.x, y: s.y, ttl: def.ttl, maxTtl: def.ttl, noiseTimer: def.pulseInterval, noiseRadius: def.noiseRadius };
+    this.decoys.push(decoy);
+    this.spawnRing(s.x, s.y, '#d9aeff', 0.7, 10, 90, 3);
+    this.spawnFloatingText(s.x, s.y - 26, 'DECOY 7s', '#e6ccff', 17);
+    this.emit('tool_used', { tool: type, ttl: def.ttl, x: s.x, y: s.y, amount: 0 });
+    this.emitNoise(s.x, s.y, def.noiseRadius, 'decoy');
+    return { ok: true, type, ttl: def.ttl };
+  }
+
   requestExtract() {
     if (this.status !== 'diving' || this.extracting) return { ok: false, reason: 'busy' };
     this.extractionRequested = true;
@@ -395,6 +561,7 @@ export class DiveSim {
 
   emitNoise(x, y, radius, kind) {
     for (const cr of this.creatures) {
+      if (cr.type === 'jelly') continue;
       const d = dist(cr.x, cr.y, x, y);
       if (d > radius) continue;
       cr.noisePing = 1;
@@ -407,16 +574,21 @@ export class DiveSim {
         cr.detection = Math.max(cr.detection, 0.3);
       } else if (cr.state === 'chase') {
         cr.loseTimer = 0;
-        cr.lastSeen = { x: this.sub.x, y: this.sub.y };
+        if (kind === 'decoy') {
+          cr.lastSeen = { x, y };
+        } else {
+          cr.lastSeen = { x: this.sub.x, y: this.sub.y };
+        }
       }
     }
   }
 
   creatureCanSense(cr) {
     const s = this.sub;
+    const cfg = cr.cfg || EMPTY_CREATURE_CFG;
     const d = dist(cr.x, cr.y, s.x, s.y);
-    if (d <= CREATURE.proximityDetect) return d < 34 || this.hasLineOfSight(cr.x, cr.y, s.x, s.y);
-    const range = s.lightOn ? CREATURE.lightDetect : CREATURE.darkDetect;
+    if (d <= cfg.proximityDetect) return d < 34 || this.hasLineOfSight(cr.x, cr.y, s.x, s.y);
+    const range = s.lightOn ? cfg.lightDetect : cfg.darkDetect;
     if (d > range) return false;
     return this.hasLineOfSight(cr.x, cr.y, s.x, s.y);
   }
@@ -426,12 +598,12 @@ export class DiveSim {
     const was = cr.state;
     cr.state = 'suspicious';
     cr.stateTime = 0;
-    cr.alertTimer = CREATURE.alertTime;
+    cr.alertTimer = (cr.cfg || EMPTY_CREATURE_CFG).alertTime;
     cr.investigate = { x: point.x, y: point.y };
     cr.lastSeen = { x: point.x, y: point.y };
     cr.loseTimer = 0;
     cr.detection = Math.max(cr.detection, kind === 'sight' ? 0.4 : 0.22);
-    if (was !== 'suspicious') this.emit('creature_alert', { kind, state: cr.state, x: point.x, y: point.y });
+    if (was !== 'suspicious') this.emit('creature_alert', { kind, state: cr.state, x: point.x, y: point.y, creatureType: cr.type });
   }
 
   enterChase(cr, kind = 'sight') {
@@ -443,10 +615,10 @@ export class DiveSim {
     cr.lastSeen = { x: this.sub.x, y: this.sub.y };
     cr.hasChased = true;
     if (first) this.records.creatureFirstChaseAt = this.time;
-    this.emit('creature_chase', { first, kind });
+    this.emit('creature_chase', { first, kind, creatureType: cr.type });
   }
 
-  enterSearch(cr, x, y, duration = CREATURE.searchTime) {
+  enterSearch(cr, x, y, duration = (cr.cfg || EMPTY_CREATURE_CFG).searchTime) {
     cr.state = 'search';
     cr.stateTime = 0;
     cr.searchTimer = duration;
@@ -511,6 +683,7 @@ export class DiveSim {
 
   updateCreature(cr, dt) {
     const s = this.sub;
+    const cfg = cr.cfg || EMPTY_CREATURE_CFG;
     cr.stateTime += dt;
     cr.tailPhase += dt * (cr.state === 'chase' ? 9 : 3.6);
     cr.noisePing = Math.max(0, cr.noisePing - dt * 1.5);
@@ -531,7 +704,7 @@ export class DiveSim {
           break;
         }
         const wp = cr.waypoints[cr.waypointIndex];
-        this.moveCreatureToward(cr, wp.x, wp.y, CREATURE.patrolSpeed, dt);
+        this.moveCreatureToward(cr, wp.x, wp.y, cfg.patrolSpeed, dt);
         if (dist(cr.x, cr.y, wp.x, wp.y) < 16) {
           cr.waypointIndex = (cr.waypointIndex + 1) % cr.waypoints.length;
         }
@@ -542,7 +715,7 @@ export class DiveSim {
         cr.detection = clamp(cr.detection + (sees ? 2.8 : -1.4) * dt, 0, 1);
         const target = sees ? cr.lastSeen : cr.investigate;
         if (dist(cr.x, cr.y, target.x, target.y) > 34) {
-          this.moveCreatureToward(cr, target.x, target.y, CREATURE.suspiciousSpeed, dt);
+          this.moveCreatureToward(cr, target.x, target.y, cfg.suspiciousSpeed, dt);
         } else {
           cr.angle += dt * 0.9;
         }
@@ -550,7 +723,7 @@ export class DiveSim {
           if (sees) {
             this.enterChase(cr, 'sight');
           } else {
-            this.enterSearch(cr, target.x, target.y, CREATURE.searchTime * 0.65);
+            this.enterSearch(cr, target.x, target.y, cfg.searchTime * 0.65);
           }
         }
         break;
@@ -561,23 +734,29 @@ export class DiveSim {
           cr.detection = 1;
         } else {
           cr.loseTimer += dt;
-          cr.detection = clamp(1 - cr.loseTimer / CREATURE.loseTime, 0.2, 1);
+          cr.detection = clamp(1 - cr.loseTimer / cfg.loseTime, 0.2, 1);
         }
         const dTarget = dist(cr.x, cr.y, cr.lastSeen.x, cr.lastSeen.y);
         if (dTarget > 14) {
-          this.moveCreatureToward(cr, cr.lastSeen.x, cr.lastSeen.y, CREATURE.chaseSpeed, dt);
+          this.moveCreatureToward(cr, cr.lastSeen.x, cr.lastSeen.y, cfg.chaseSpeed, dt);
         } else if (!sees) {
           cr.angle += dt * 1.6;
         } else {
-          this.moveCreatureToward(cr, s.x, s.y, CREATURE.chaseSpeed, dt);
+          this.moveCreatureToward(cr, s.x, s.y, cfg.chaseSpeed, dt);
         }
-        if (cr.loseTimer >= CREATURE.loseTime) {
+        if (cr.loseTimer >= cfg.loseTime) {
           this.records.closeCalls++;
-          this.emit('creature_lost', { closeCall: true });
-          this.enterSearch(cr, cr.lastSeen.x, cr.lastSeen.y, CREATURE.searchTime);
+          this.emit('creature_lost', { closeCall: true, creatureType: cr.type, reason: 'lost' });
+          this.enterSearch(cr, cr.lastSeen.x, cr.lastSeen.y, cfg.searchTime);
           break;
         }
-        const hitRange = Math.max(CREATURE.attackRange, cr.radius + s.radius - 6);
+        if (cr.home && cr.territoryRadius > 0 && dist(cr.x, cr.y, cr.home.x, cr.home.y) > cr.territoryRadius) {
+          this.records.closeCalls++;
+          this.emit('creature_lost', { closeCall: true, creatureType: cr.type, reason: 'territory' });
+          this.enterReturn(cr);
+          break;
+        }
+        const hitRange = Math.max(cfg.attackRange, cr.radius + s.radius - 6);
         if (dist(cr.x, cr.y, s.x, s.y) < hitRange && cr.biteCooldown <= 0 && s.invuln <= 0) {
           this.bitePlayer(cr);
         }
@@ -594,7 +773,7 @@ export class DiveSim {
         const rad = 46 + Math.sin(cr.stateTime * 1.8) * 16;
         const tx = cr.searchOrigin.x + Math.cos(ang) * rad;
         const ty = cr.searchOrigin.y + Math.sin(ang) * rad;
-        this.moveCreatureToward(cr, tx, ty, CREATURE.searchSpeed, dt);
+        this.moveCreatureToward(cr, tx, ty, cfg.searchSpeed, dt);
         if (cr.searchTimer <= 0) this.enterReturn(cr);
         break;
       }
@@ -605,7 +784,7 @@ export class DiveSim {
           break;
         }
         const wp = cr.waypoints[cr.waypointIndex];
-        this.moveCreatureToward(cr, wp.x, wp.y, CREATURE.returnSpeed, dt);
+        this.moveCreatureToward(cr, wp.x, wp.y, cfg.returnSpeed, dt);
         if (dist(cr.x, cr.y, wp.x, wp.y) < 18) {
           cr.state = 'patrol';
           cr.stateTime = 0;
@@ -621,21 +800,95 @@ export class DiveSim {
 
   bitePlayer(cr) {
     const s = this.sub;
+    const cfg = cr.cfg || EMPTY_CREATURE_CFG;
     let nx = s.x - cr.x;
     let ny = s.y - cr.y;
     const len = Math.hypot(nx, ny) || 1;
     nx /= len;
     ny /= len;
-    s.invuln = this.shipStats.invulnTime;
-    cr.biteCooldown = CREATURE.biteRecover;
+    s.invuln = cfg.biteRecover;
+    cr.biteCooldown = cfg.biteRecover;
     s.vx += nx * 280;
     s.vy += ny * 280;
     s.x += nx * 12;
     s.y += ny * 12;
     this.spawnParticles(s.x, s.y, 14, ['#ffb36b', '#E45C4C', '#ffe0a0'], 170, 0.55);
-    this.spawnRing(cr.x, cr.y, '#E45C4C', 0.55, 20, 96, 4);
-    this.emit('creature_bite', { x: cr.x, y: cr.y });
-    this.damageSub(CREATURE.touchDamage, 'creature', { x: s.x, y: s.y });
+    this.spawnRing(cr.x, cr.y, '#E45C4C', 0.55, 20, cr.type === 'warden' ? 120 : 96, 4);
+    this.emit('creature_bite', { x: cr.x, y: cr.y, creatureType: cr.type });
+    this.damageSub(cfg.touchDamage, 'creature', { x: s.x, y: s.y, creatureType: cr.type });
+  }
+
+  updateJelly(j, dt) {
+    const s = this.sub;
+    j.stateTime += dt;
+    if (j.state === 'cooldown') {
+      j.cooldown -= dt;
+      j.dischargeTimer = Math.max(0, j.dischargeTimer - dt);
+      j.detection = 0.25;
+      if (j.cooldown <= 0) {
+        j.state = 'idle';
+        j.stateTime = 0;
+      }
+      return;
+    }
+    if (j.state === 'charging') {
+      j.chargeTimer -= dt;
+      j.detection = clamp(1 - j.chargeTimer / 0.9, 0, 1);
+      // barely drifts while charging
+      j.x += Math.cos(j.phase) * 4 * dt;
+      j.y += Math.sin(j.phase) * 4 * dt;
+      if (j.chargeTimer <= 0) {
+        j.state = 'cooldown';
+        j.cooldown = 2.2;
+        j.dischargeTimer = 0.48;
+        j.chargeTimer = 0;
+        j.detection = 1;
+        const d = dist(j.x, j.y, s.x, s.y);
+        this.effects.rings.push({ x: j.x, y: j.y, age: 0, life: 0.6, startR: 14, endR: j.pulseRadius, color: '#9ff6ff', width: 5 });
+        this.spawnParticles(j.x, j.y, 18, ['#bff8ff', '#57d6c5', '#e8d1ff'], 170, 0.6);
+        const hit = d <= j.pulseRadius && s.invuln <= 0 && this.status === 'diving';
+        this.emit('jelly_discharge', { x: j.x, y: j.y, hit, id: j.id });
+        if (hit) {
+          s.invuln = 1.0;
+          const len = d || 1;
+          s.vx += ((s.x - j.x) / len) * 130;
+          s.vy += ((s.y - j.y) / len) * 130;
+          this.stats.jellyShocks++;
+          this.damageSub(15, 'jelly', { x: j.x, y: j.y, hit: true });
+        }
+      }
+      return;
+    }
+    // idle drift around the anchor
+    const t = this.time;
+    j.x = j.homeX + Math.cos(t * 0.26 * j.wander + j.phase) * j.driftRadius + Math.cos(t * 0.11 + j.phase) * 8;
+    j.y = j.homeY + Math.sin(t * 0.22 * j.wander + j.phase * 1.3) * j.driftRadius * 0.8;
+    j.detection = 0;
+    const d = dist(j.x, j.y, s.x, s.y);
+    const trigger = s.lightOn ? 120 : 75;
+    if (d <= trigger) {
+      j.state = 'charging';
+      j.chargeTimer = 0.9;
+      j.stateTime = 0;
+      j.detection = 0.05;
+      this.emit('jelly_charge', { x: j.x, y: j.y, id: j.id });
+    }
+  }
+
+  updateDecoys(dt) {
+    if (!this.decoys.length) return;
+    const def = TOOLS.decoy_beacon;
+    for (const d of this.decoys) {
+      d.ttl -= dt;
+      d.noiseTimer -= dt;
+      if (d.noiseTimer <= 0) {
+        d.noiseTimer += def.pulseInterval;
+        this.emitNoise(d.x, d.y, d.noiseRadius, 'decoy');
+      }
+    }
+    const had = this.decoys.length;
+    this.decoys = this.decoys.filter((d) => d.ttl > 0);
+    if (had > 0 && this.decoys.length === 0) this.emit('decoy_expired', {});
   }
 
   // --------------------------------------------------------------- update
@@ -787,9 +1040,11 @@ export class DiveSim {
       if (sp > 25) this.spawnBubble(s.x - Math.cos(s.angle) * 23 + (Math.random() - 0.5) * 5, s.y - Math.sin(s.angle) * 23 + (Math.random() - 0.5) * 5, sp * 0.3);
     }
 
-    // ---- creatures
+    // ---- decoys & creatures
+    this.updateDecoys(dt);
     for (const cr of this.creatures) {
-      this.updateCreature(cr, dt);
+      if (cr.type === 'jelly') this.updateJelly(cr, dt);
+      else this.updateCreature(cr, dt);
       if (this.status !== 'diving') break;
     }
 
@@ -1141,6 +1396,9 @@ export class DiveSim {
       payout: extracted ? value : 0,
       discovered: [...new Set(cargo.map((c) => c.type))],
       legendaryLooted: cargo.some((c) => c.type === 'ancient_relic'),
+      biome: this.map.biome || 'sulfur_rift',
+      toolsLeft: { ...this.tools },
+      toolsUsed: { ...this.toolsUsed },
       stats: {
         time: this.time,
         distance: this.stats.distance,
@@ -1150,6 +1408,10 @@ export class DiveSim {
         collisions: this.records.collisions,
         closeCalls: this.records.closeCalls,
         boostUses: this.stats.boostUses,
+        suppliesUsed: this.stats.suppliesUsed,
+        toolsUsed: this.stats.toolsUsed,
+        decoysDeployed: this.stats.decoysDeployed,
+        jellyShocks: this.stats.jellyShocks,
         oxygenLeft: this.sub.oxygen,
         hullLeft: this.sub.hull
       },

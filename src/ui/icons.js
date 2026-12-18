@@ -27,7 +27,11 @@ const UI_PATHS = {
   rotate: '<path d="M20 12a8 8 0 1 1-2.3-5.6M20 4.5v4.2h-4.2"/>',
   arrow: '<path d="M12 20V5M6 11l6-6 6 6"/>',
   joystick: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/>',
-  ping: '<circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="5.5" opacity=".6"/><circle cx="12" cy="12" r="9" opacity=".3"/>'
+  ping: '<circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="5.5" opacity=".6"/><circle cx="12" cy="12" r="9" opacity=".3"/>',
+  canister: '<rect x="8" y="6.5" width="8" height="14.5" rx="3"/><path d="M10 6.5V3.8h4v2.7M11 2.8h2M8 12.5h8M4.8 9.2c-1.2 1.8-1.2 4.4 0 6.2M19.2 9.2c1.2 1.8 1.2 4.4 0 6.2"/>',
+  wrench: '<path d="M14.7 6.2a4.6 4.6 0 0 0-6 6L3 18l3 3 5.8-5.7a4.6 4.6 0 0 0 6-6l-3.1 3.1-2.6-.6-.6-2.6 3.2-3Z"/>',
+  decoy: '<circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="5.2"/><circle cx="12" cy="12" r="8.8" stroke-dasharray="2 3"/><path d="M12 3.2V1.5M12 22.5v-1.7M3.2 12H1.5M22.5 12h-1.7"/>',
+  supply: '<rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 11v6M9 14h6M8 8V5h8v3"/>'
 };
 
 export function uiIcon(name, className = '') {
