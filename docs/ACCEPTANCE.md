@@ -97,7 +97,7 @@ npx -y @fission-ai/openspec@2.4.1 validate add-playable-web-game --strict
 | `18-touch-result.png` | 横屏紧凑结算：两列布局、按钮全部可见 |
 | `19-mobile-menu-portrait.png` | 390×844 竖屏主菜单 |
 | `20-mobile-dive-portrait.png` | 竖屏下潜：横屏提示、摇杆按钮、教学与提示互不遮挡 |
-| `21-public-page.png` | 公网 `https://alunapp.cn/abyss-salvage-inc/` 外部无头浏览器渲染截图（Microlink，将在扩展版本发布后更新为新主菜单） |
+| `21-public-page.png` | 公网 `https://alunapp.cn/abyss-salvage-inc/` 扩展版本（提交 `80fc2e4`）外部无头浏览器渲染截图（Microlink）：3D 感主菜单、三海域选择器与体积光 |
 | `22-kelp-start.png` | 藻冢迷宫下潜起始：翡翠调色板、体积光柱、补给站、水母与工具带 |
 | `23-kelp-jelly-charge.png` | 电光水母蓄能预警：伞盖变琥珀、电弧、100px 放电圈、警报与 `!` |
 | `24-kelp-tools-decoy.png` | `1/2/3` 工具使用后的 HUD：诱饵激活、空库存角标与声呐诱饵警报 |
@@ -114,7 +114,7 @@ npx -y @fission-ai/openspec@2.4.1 validate add-playable-web-game --strict
 | Pages 配置 | `source.branch = main`，`source.path = /`，`build_type = legacy`（无构建） |
 | Pages 构建 | `status = built`，提交 `01e421e` 的构建耗时约 45 秒（最终文档提交后再次自动构建） |
 | 外部抓取（r.jina.ai） | `http://alunapp.cn/abyss-salvage-inc/` → 200，最终 URL `https://alunapp.cn/abyss-salvage-inc/`，标题 `ABYSS SALVAGE INC. · 深渊打捞局`；`/src/main.js` 可获取（`application/javascript`） |
-| 外部浏览器渲染（Microlink） | 2560×1440 截图确认主菜单、Canvas 场景、资产面板与入口按钮全部渲染正确，见 `21-public-page.png` |
+| 外部浏览器渲染（Microlink） | 扩展版本发布后再次以 2560×1440 截图确认公网主菜单：3D 感面板、三海域选择器、体积光与全部入口渲染正确，见 `21-public-page.png`；Pages 最新构建 `80fc2e4` 状态 `built`（约 35 秒） |
 | 本地直连说明 | 开发机网络使用 TUN 代理，无法直连 `alunapp.cn` 的自定义域名（`github.io` 301 指向该域名）；因此公网渲染用外部无头浏览器服务确认，本地 Playwright 验收在相同静态产物的同源服务器上完成 |
 
 ## 扩展验收（`expand-replayability`）

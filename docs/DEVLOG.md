@@ -303,4 +303,4 @@
 - 新的 OpenSpec 变更已全部实现，但仍待确认归档；归档顺序建议 `add-playable-web-game` → `expand-replayability`。
 - 三海域/守卫/水母/工具/补给站的数值尚未经过真实玩家试玩；后续调整需先更新 `expand-replayability` 规格与测试。
 - 2.5D 立体视觉是“看起来像 3D”的方案而非真 3D 自由镜头；Bloom 使用 Canvas filter，极老浏览器若不支持则自动跳过（仍保留其他光影）。
-- 开发机网络仍不能直连 `alunapp.cn` 自定义域名；发布后继续用外部抓取 + Microlink 验证最新公网页面。
+- 开发机网络仍不能直连 `alunapp.cn` 自定义域名；扩展版本推送后已用 Microlink 外部无头浏览器验证最新公网主菜单（`docs/screenshots/21-public-page.png` 已更新），GitHub Pages 最新构建 `80fc2e4` 状态为 `built`。
