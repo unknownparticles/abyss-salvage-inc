@@ -1,0 +1,34 @@
+:root {
+  --abyss: #071722;
+  --deep: #0b2c3b;
+  --ink: #e6f0f2;
+  --muted: #8aa3ab;
+  --lamp: #d6eaf0;
+  --amber: #f2b84b;
+  --danger: #e45c4c;
+  --teal: #57d6c5;
+  --violet: #d9aeff;
+  --panel: rgba(6, 20, 29, 0.82);
+  --line: rgba(160, 200, 210, 0.18);
+  --font-display: 'DIN Alternate', 'Bahnschrift', 'Avenir Next Condensed', 'Arial Narrow', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-ui: 'Avenir Next', 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  --font-mono: 'SF Mono', 'JetBrains Mono', 'Menlo', 'Consolas', monospace;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #030b12; color: var(--ink); overflow: hidden; }
+body { font-family: var(--font-ui); -webkit-font-smoothing: antialiased; overscroll-behavior: none; }
+button { font: inherit; color: inherit; }
+#app { position: fixed; inset: 0; overflow: hidden; }
+
+.boot-screen {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: radial-gradient(circle at 50% 42%, #123b4c 0%, #071722 45%, #02080e 100%); text-align: center;
+}
+.boot-mark { font: 700 14px/1 var(--font-mono); letter-spacing: 0.32em; color: var(--amber); border: 1px solid rgba(242,184,75,.5); padding: 10px 14px; margin-bottom: 22px; }
+.boot-company { font: 600 13px/1 var(--font-mono); letter-spacing: 0.36em; color: var(--muted); margin: 0 0 10px; }
+.boot-title { font: 800 40px/1.1 var(--font-display); letter-spacing: 0.14em; margin: 0 0 26px; }
+.boot-line { width: 220px; height: 2px; background: rgba(255,255,255,.1); overflow: hidden; }
+.boot-line span { display: block; width: 40%; height: 100%; background: var(--amber); animation: boot-slide 1.1s ease-in-out infinite alternate; }
+.boot-status { font: 12px/1 var(--font-mono); letter-spacing: .12em; color: var(--muted); margin-top: 14px; }
+@keyframes boot-slide { from { transform: translateX(-10%); } to { transform: translateX(160%); } }
