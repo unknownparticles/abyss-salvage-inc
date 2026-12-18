@@ -7,7 +7,7 @@
 - **在线游玩（GitHub Pages）**：<https://alunapp.cn/abyss-salvage-inc/>
 - **源码仓库**：<https://github.com/unknownparticles/abyss-salvage-inc>
 - **设计文档**：[《深渊打捞局》最终游戏设计文档（GDD）](./《深渊打捞局》最终游戏设计文档（GDD）.md)
-- **规格与任务**：[`openspec/changes/add-playable-web-game/`](./openspec/changes/add-playable-web-game/)
+- **规格（已归档合并）**：[`openspec/specs/`](./openspec/specs/)（13 项能力规格）· 归档变更：[`openspec/changes/archive/`](./openspec/changes/archive/)
 - **验收记录**：[`docs/ACCEPTANCE.md`](./docs/ACCEPTANCE.md) · **开发日志**：[`docs/DEVLOG.md`](./docs/DEVLOG.md)
 
 > 说明：GDD §5 原定 Godot 4；依据后续要求，本实现改为**零依赖静态 Web**（原生 ES Modules + Canvas 2D + Web Audio），以直接托管到 GitHub Pages。GDD 中锁定的核心循环、数值与 12 项验收保持不变；后续变更 `expand-replayability` 在保持兼容的前提下加入了 **3 个海域、3 类危险生物、3 种可携带工具、局内补给站与 2.5D 电影化立体视觉（含 Bloom、体积光、浮雕挤出、CSS 3D 主菜单）**。仓库账户配置了自定义域名 `alunapp.cn`，因此 `unknownparticles.github.io/abyss-salvage-inc/` 会自动跳转到上方的正式地址。
@@ -284,20 +284,20 @@ CHROME_PATH=/path/to/chrome npm run test:e2e   # 非标准安装位置时指定�
 本项目从前期开始采用 [OpenSpec](https://github.com/Fission-AI/OpenSpec) 规格驱动：
 
 - 配置：`openspec/config.yaml`（`spec-driven`，中文产物，保留 `SHALL/MUST` 结构）。
-已建立两个按顺序衔接的变更：
+- 已按顺序完成并归档两个变更，13 项能力规格（共 86 条需求、208 个场景）已合并进 `openspec/specs/`：
 
-1. `add-playable-web-game`（基线 MVP）：4 个产物、8 项能力规格、41 项任务全部完成。
-   - `specs/`：`dive-generation`、`submarine-and-salvage`、`survival-and-extraction`、`anglerfish-ai`、`company-progression`、`game-flow-and-ui`、`presentation-and-audio`、`static-web-delivery`
-2. `expand-replayability`（可玩性与 2.5D 立体视觉扩展）：4 个产物、5 项新能力规格、31 项任务全部完成。
-   - `specs/`：`biome-variety`、`creature-variety`、`expedition-tools`、`supply-stations`、`cinematic-depth-visual`
+1. `add-playable-web-game`（基线 MVP）：8 项能力规格、41 项任务全部完成；归档于 [`openspec/changes/archive/2026-12-18-add-playable-web-game/`](./openspec/changes/archive/2026-12-18-add-playable-web-game/)。
+   - `dive-generation`、`submarine-and-salvage`、`survival-and-extraction`、`anglerfish-ai`、`company-progression`、`game-flow-and-ui`、`presentation-and-audio`、`static-web-delivery`
+2. `expand-replayability`（可玩性与 2.5D 立体视觉扩展）：5 项新能力规格、31 项任务全部完成；归档于 [`openspec/changes/archive/2026-12-18-expand-replayability/`](./openspec/changes/archive/2026-12-18-expand-replayability/)。
+   - `biome-variety`、`creature-variety`、`expedition-tools`、`supply-stations`、`cinematic-depth-visual`
 
 ```bash
-npx -y @fission-ai/openspec@2.4.1 status --change expand-replayability
-npx -y @fission-ai/openspec@2.4.1 validate expand-replayability --strict
-npx -y @fission-ai/openspec@2.4.1 validate add-playable-web-game --strict
+npx -y @fission-ai/openspec@2.4.1 list --specs
+npx -y @fission-ai/openspec@2.4.1 validate --specs --strict
+npx -y @fission-ai/openspec@2.4.1 list --archived
 ```
 
-实现阶段按各自 `tasks.md` 推进并回勾任务；两个变更尚未归档，待审阅确认后按顺序归档，将 13 份能力规格合并进主规格库。
+后续新增功能或调整数值时，应先创建新的 OpenSpec 变更、更新规格与测试，再实现并归档。
 
 ## 测试与验收
 

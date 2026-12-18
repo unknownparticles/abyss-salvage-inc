@@ -1,7 +1,7 @@
 # 开发日志 · ABYSS SALVAGE INC.
 
 > 按 GDD 要求，每个阶段记录：**完成了什么、修改了哪些文件、如何验证、仍然存在什么问题**。  
-> 分支：`main`；规格变更：`openspec/changes/add-playable-web-game`。
+> 分支：`main`；规格变更：`add-playable-web-game`、`expand-replayability`。两变更均已归档至 `openspec/changes/archive/2026-12-18-*/`，13 项能力规格合并至 `openspec/specs/`。文中阶段 0–6 提到的 `openspec/changes/<name>/...` 为当时活动路径，归档后对应 archive 目录；历史记录保持原貌。
 
 ## 阶段总览
 
@@ -234,7 +234,7 @@
 
 **仍然存在的问题 / 后续建议**
 
-- OpenSpec 变更尚未归档：按流程需在审阅确认后执行 `openspec archive add-playable-web-game`，把 8 份能力规格合入 `openspec/specs/` 主规格。
+- （已在后续阶段解决）OpenSpec 变更 `add-playable-web-game` 已归档，8 份能力规格已合入 `openspec/specs/`。
 - 未进行真实玩家试玩与数据采集（平均单局时长、第二局开始率、最受欢迎升级/遗物）；建议 Demo 公开后根据反馈微调数值，但任何改动应先更新规格与测试。
 - 可选后续：PWA Service Worker 离线安装、随机事件、更多海域/遗物（属于后续版本范围）。
 - 开发机网络无法直接对 `https://alunapp.cn` 进行本地 Playwright 公网走查，已用外部抓取 + Microlink 浏览器渲染替代；若需本地直连复测，请在可正常解析/访问 `alunapp.cn` 的网络环境执行。
@@ -300,7 +300,7 @@
 
 **仍然存在的问题 / 后续建议**
 
-- 新的 OpenSpec 变更已全部实现，但仍待确认归档；归档顺序建议 `add-playable-web-game` → `expand-replayability`。
+- （已在后续步骤解决）两个 OpenSpec 变更均已按顺序归档：`2026-12-18-add-playable-web-game`、`2026-12-18-expand-replayability`；`openspec/specs/` 共 13 项规格、86 条需求、208 个场景，`validate --specs --strict` 全部通过。
 - 三海域/守卫/水母/工具/补给站的数值尚未经过真实玩家试玩；后续调整需先更新 `expand-replayability` 规格与测试。
 - 2.5D 立体视觉是“看起来像 3D”的方案而非真 3D 自由镜头；Bloom 使用 Canvas filter，极老浏览器若不支持则自动跳过（仍保留其他光影）。
 - 开发机网络仍不能直连 `alunapp.cn` 自定义域名；扩展版本推送后已用 Microlink 外部无头浏览器验证最新公网主菜单（`docs/screenshots/21-public-page.png` 已更新），GitHub Pages 最新构建 `80fc2e4` 状态为 `built`。

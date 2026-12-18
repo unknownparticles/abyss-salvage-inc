@@ -1,6 +1,6 @@
 # 验收记录 · ABYSS SALVAGE INC.
 
-> 对应 GDD §7.2 “开发验收清单” 12 项与 `openspec/changes/add-playable-web-game` 能力规格。  
+> 对应 GDD §7.2 “开发验收清单” 12 项与 `openspec/specs/` 中已归档合并的 13 项能力规格。  
 > 最近一次完整验证：`npm test` → **59 / 59 通过**；`npm run test:e2e` → **7 套件 / 38 步通过**；`openspec validate expand-replayability --strict` 与 `add-playable-web-game --strict` → **valid**；公网 `https://alunapp.cn/abyss-salvage-inc/` 外部渲染确认。
 > 说明：12 项 GDD 验收为基线要求，扩展变更 `expand-replayability` 全部实现后仍保持 12/12；其新增能力的验收见文末“扩展验收”。
 
@@ -133,5 +133,5 @@ npx -y @fission-ai/openspec@2.4.1 validate add-playable-web-game --strict
 
 - 真实玩家试玩与数据指标（平均单局时长、第二局开始率、升级/遗物偏好）尚未采集；当前平衡严格按 GDD 基准值。
 - GDD P2 与随机事件、保险、主动战斗、额外海域/潜艇/遗物均不在本次范围。
-- OpenSpec 两个变更（`add-playable-web-game` 41/41、`expand-replayability` 31/31）均已实现，待审阅确认后按顺序归档，将 13 份能力规格同步进主规格库。
+- OpenSpec 两个变更均已归档并完成主规格同步：`openspec/specs/` 现含 13 项能力规格（86 条需求、208 个场景，`validate --specs --strict` 13/13 通过）；归档位置为 `openspec/changes/archive/2026-12-18-add-playable-web-game/` 与 `2026-12-18-expand-replayability/`。
 - 扩展的海域/生物/工具/补给站数值与 2.5D 视觉效果尚未经过真实玩家试玩与性能基准采集；2.5D 是“看起来像 3D”的电影化渲染，不是真 3D 可旋转视角。
