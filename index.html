@@ -79,13 +79,28 @@
           <div class="ledger-row-2">
             <div>
               <span class="mini-label" data-i18n="menu.sector"></span>
-              <strong data-i18n="menu.sectorName"></strong>
-              <small data-i18n="menu.sectorNote"></small>
+              <strong id="menu-sector-name" data-i18n="menu.sectorName"></strong>
+              <small id="menu-sector-note" data-i18n="menu.sectorNote"></small>
             </div>
             <div>
               <span class="mini-label" data-i18n="menu.ship"></span>
               <strong data-i18n="menu.shipName"></strong>
               <small id="menu-upgrades-summary"></small>
+            </div>
+          </div>
+
+          <div class="biome-picker">
+            <span class="mini-label" data-i18n="biome.pick"></span>
+            <div class="biome-options" id="biome-options" role="group" aria-label="海域选择">
+              <button class="biome-chip" type="button" data-action="pick-biome" data-biome="sulfur_rift" data-testid="biome-sulfur_rift">
+                <strong data-i18n="biome.sulfur_rift"></strong><small data-i18n="biome.sulfur_riftTag"></small>
+              </button>
+              <button class="biome-chip" type="button" data-action="pick-biome" data-biome="kelp_labyrinth" data-testid="biome-kelp_labyrinth">
+                <strong data-i18n="biome.kelp_labyrinth"></strong><small data-i18n="biome.kelp_labyrinthTag"></small>
+              </button>
+              <button class="biome-chip" type="button" data-action="pick-biome" data-biome="crystal_abyss" data-testid="biome-crystal_abyss">
+                <strong data-i18n="biome.crystal_abyss"></strong><small data-i18n="biome.crystal_abyssTag"></small>
+              </button>
             </div>
           </div>
         </aside>
@@ -203,6 +218,32 @@
               <span class="act-icon" data-icon="extract"></span>
               <span class="act-label" id="act-return-label" data-i18n="hud.return">返航</span>
               <span class="act-key">R</span>
+            </button>
+          </div>
+
+          <div id="tool-belt" class="tool-belt" role="group" aria-label="工具带">
+            <button id="tool-supply" class="tool tool-supply hidden" type="button" data-testid="tool-supply">
+              <span class="tool-icon" data-icon="supply"></span>
+              <span class="tool-label" data-i18n="tool.supply">补给</span>
+              <span class="tool-key">G</span>
+            </button>
+            <button id="tool-oxygen" class="tool" type="button" data-testid="tool-oxygen">
+              <span class="tool-icon" data-icon="canister"></span>
+              <span class="tool-label" id="tool-oxygen-label">O₂</span>
+              <span class="tool-key">1</span>
+              <span class="tool-badge" id="tool-oxygen-count">0</span>
+            </button>
+            <button id="tool-repair" class="tool" type="button" data-testid="tool-repair">
+              <span class="tool-icon" data-icon="wrench"></span>
+              <span class="tool-label" id="tool-repair-label">FIX</span>
+              <span class="tool-key">2</span>
+              <span class="tool-badge" id="tool-repair-count">0</span>
+            </button>
+            <button id="tool-decoy" class="tool" type="button" data-testid="tool-decoy">
+              <span class="tool-icon" data-icon="decoy"></span>
+              <span class="tool-label" id="tool-decoy-label">DECOY</span>
+              <span class="tool-key">3</span>
+              <span class="tool-badge" id="tool-decoy-count">0</span>
             </button>
           </div>
 

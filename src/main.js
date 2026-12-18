@@ -16,6 +16,8 @@ import {
 import { SaveManager } from './core/save.js';
 import { randomSeed } from './core/rng.js';
 import { t, setLanguage, getLanguage, i18n } from './core/i18n.js';
+import { BIOMES, BIOME_IDS, getBiome, isBiomeId } from './core/biomes.js';
+import { TOOLS, TOOL_IDS, TOOL_MAX, SUPPLY, buyTool, canBuyTool, sanitizeTools } from './core/tools.js';
 import { AudioEngine } from './core/audio.js';
 import { generateMap, zoneForPoint } from './game/mapgen.js';
 import { DiveSim } from './game/dive.js';
@@ -42,7 +44,7 @@ function formatTime(seconds) {
 }
 
 const HELP_ROWS = ['move', 'aim', 'salvage', 'sonar', 'boost', 'light', 'extract', 'pause'];
-const SETTING_TOGGLES = ['sfx', 'music', 'screenShake'];
+const SETTING_TOGGLES = ['sfx', 'music', 'screenShake', 'cinematicFx'];
 
 class GameApp {
   constructor() {
@@ -148,6 +150,9 @@ class GameApp {
     u.menuBest = $('menu-best');
     u.menuDiscovered = $('menu-discovered');
     u.menuUpgradesSummary = $('menu-upgrades-summary');
+    u.menuSectorName = $('menu-sector-name');
+    u.menuSectorNote = $('menu-sector-note');
+    u.biomeOptions = $('biome-options');
     u.btnStart = $('btn-start');
     u.btnStartTitle = $('btn-start-title');
     u.btnStartSub = $('btn-start-sub');
@@ -191,6 +196,17 @@ class GameApp {
     u.actReturn = $('act-return');
     u.actReturnLabel = $('act-return-label');
     u.actLightState = $('act-light-state');
+    u.toolBelt = $('tool-belt');
+    u.toolSupply = $('tool-supply');
+    u.toolOxygen = $('tool-oxygen');
+    u.toolRepair = $('tool-repair');
+    u.toolDecoy = $('tool-decoy');
+    u.toolOxygenLabel = $('tool-oxygen-label');
+    u.toolRepairLabel = $('tool-repair-label');
+    u.toolDecoyLabel = $('tool-decoy-label');
+    u.toolOxygenCount = $('tool-oxygen-count');
+    u.toolRepairCount = $('tool-repair-count');
+    u.toolDecoyCount = $('tool-decoy-count');
     u.cdSalvage = $('cd-salvage');
     u.cdSonar = $('cd-sonar');
     u.cdBoost = $('cd-boost');
@@ -266,10 +282,13 @@ class GameApp {
 
   applySettings() {
     if (this.audio) this.audio.applySettings(this.save.settings);
+    const cinematic = this.save.settings.cinematicFx !== false;
     if (this.renderer) {
       this.renderer.shakeEnabled = Boolean(this.save.settings.screenShake);
       this.renderer.touchMode = this.touchMode;
+      this.renderer.cinematicFx = cinematic;
     }
+    if (this.menuRenderer) this.menuRenderer.cinematicFx = cinematic;
   }
 
   persist() {
@@ -325,6 +344,14 @@ class GameApp {
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('resize', () => this.onResize());
     window.addEventListener('orientationchange', () => setTimeout(() => this.onResize(), 150));
+    window.addEventListener('pointermove', (e) => {
+      if (this.state === 'menu' && this.menuRenderer) {
+        this.menuRenderer.setParallax((e.clientX / Math.max(1, window.innerWidth) - 0.5) * 2, (e.clientY / Math.max(1, window.innerHeight) - 0.5) * 2);
+      }
+    });
+    document.addEventListener('mouseleave', () => {
+      if (this.menuRenderer) this.menuRenderer.setParallax(0, 0);
+    });
     window.addEventListener('blur', () => {
       this.keys.clear();
       this.resetJoystick();
@@ -367,6 +394,10 @@ class GameApp {
       this.audio.click();
       this.openHelp();
     });
+    u.biomeOptions.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-action="pick-biome"]');
+      if (btn) this.onPickBiome(btn.dataset.biome);
+    });
 
     // Dive action buttons.
     u.actSalvage.addEventListener('click', () => this.diveAction('salvage'));
@@ -374,6 +405,12 @@ class GameApp {
     u.actBoost.addEventListener('click', () => this.diveAction('boost'));
     u.actLight.addEventListener('click', () => this.diveAction('light'));
     u.actReturn.addEventListener('click', () => this.diveAction('return'));
+
+    // Tool belt & contextual resupply.
+    u.toolSupply.addEventListener('click', () => this.diveAction('supply'));
+    u.toolOxygen.addEventListener('click', () => this.diveAction('tool', 'oxygen_canister'));
+    u.toolRepair.addEventListener('click', () => this.diveAction('tool', 'repair_kit'));
+    u.toolDecoy.addEventListener('click', () => this.diveAction('tool', 'decoy_beacon'));
 
     // Pause overlay.
     u.btnResume.addEventListener('click', () => {
@@ -420,6 +457,8 @@ class GameApp {
         this.purchaseUpgrade(btn.dataset.upgrade);
       } else if (action === 'pay-debt') {
         this.payDebtAction(btn.dataset.amount);
+      } else if (action === 'buy-tool') {
+        this.purchaseTool(btn.dataset.tool);
       } else if (action === 'set-lang') {
         this.audio.click();
         this.setLanguagePreference(btn.dataset.lang);
@@ -568,7 +607,7 @@ class GameApp {
     // Let focused buttons handle their own Space/Enter activation.
     if (tag === 'BUTTON' && (e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter')) return;
 
-    if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+    if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyG', 'Digit1', 'Digit2', 'Digit3'].includes(e.code)) {
       e.preventDefault();
     }
     if (e.code === 'KeyP') {
@@ -586,10 +625,18 @@ class GameApp {
       this.diveAction('light');
     } else if (e.code === 'KeyR') {
       this.diveAction('return');
+    } else if (e.code === 'KeyG') {
+      this.diveAction('supply');
+    } else if (e.code === 'Digit1') {
+      this.diveAction('tool', 'oxygen_canister');
+    } else if (e.code === 'Digit2') {
+      this.diveAction('tool', 'repair_kit');
+    } else if (e.code === 'Digit3') {
+      this.diveAction('tool', 'decoy_beacon');
     }
   }
 
-  diveAction(action) {
+  diveAction(action, arg = null) {
     if (!this.sim || this.state !== 'dive' || this.finishing) return;
     this.audio.init();
     const sim = this.sim;
@@ -611,6 +658,10 @@ class GameApp {
       sim.toggleLight();
     } else if (action === 'return') {
       res = sim.requestExtract();
+    } else if (action === 'tool' && arg) {
+      res = sim.useTool(arg);
+    } else if (action === 'supply') {
+      res = sim.useSupplyStation();
     }
     this.handleEvents(sim.drainEvents());
   }
@@ -671,10 +722,41 @@ class GameApp {
     this.ui.app.dataset.screen = name;
   }
 
+  onPickBiome(id) {
+    if (this.state !== 'menu' || !isBiomeId(id)) return;
+    this.audio.init();
+    if (!this.save.firstRunDone && id !== 'sulfur_rift') {
+      this.audio.deny();
+      this.toast(t('biome.lockedHint'), 'warn');
+      return;
+    }
+    if (this.save.selectedBiome === id) return;
+    this.audio.click();
+    this.save.selectedBiome = id;
+    this.persist();
+    this.refreshMenu();
+    this.toast(`${t(`biome.${id}`)} · ${t(`biome.${id}Tag`)}`, 'good', 1900);
+  }
+
   refreshMenu() {
     if (!this.save) return;
     const s = this.save;
     const u = this.ui;
+    const displayBiome = getBiome(s.firstRunDone ? s.selectedBiome : 'sulfur_rift');
+    setText(u.menuSectorName, t(`biome.${displayBiome.id}`));
+    setText(u.menuSectorNote, t(`biome.${displayBiome.id}Tag`));
+    if (u.biomeOptions) {
+      u.biomeOptions.querySelectorAll('.biome-chip').forEach((btn) => {
+        const id = btn.dataset.biome;
+        const locked = !s.firstRunDone && id !== 'sulfur_rift';
+        const active = displayBiome.id === id;
+        btn.disabled = locked;
+        btn.classList.toggle('is-active', active);
+        btn.classList.toggle('is-locked', locked);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        btn.title = locked ? t('biome.lockedHint') : '';
+      });
+    }
     setText(u.menuCash, `¥${formatMoney(s.cash)}`);
     setText(u.menuDebtLabel, s.debt > 0 ? `¥${formatMoney(s.debt)}` : t('menu.debtCleared'));
     const paid = clamp((ECONOMY.startingDebt - s.debt) / ECONOMY.startingDebt, 0, 1);
@@ -709,12 +791,16 @@ class GameApp {
     this.hidePause(true);
     this.hideResult();
 
-    const guided = options.guided !== undefined ? Boolean(options.guided) : !this.save.firstRunDone;
+    const firstRun = !this.save.firstRunDone;
+    let biomeId = options.biome ? getBiome(options.biome).id : getBiome(this.save.selectedBiome).id;
+    const guided = options.guided !== undefined ? Boolean(options.guided) : firstRun;
+    if (firstRun && options.biome === undefined) biomeId = 'sulfur_rift';
     const seed = options.seed !== undefined ? options.seed : guided ? GUIDED_SEED : randomSeed();
     const legendaryGuaranteed = guided || this.save.legendaryPity >= ECONOMY.legendaryPityLimit;
-    const map = generateMap(seed, { guided, legendaryGuaranteed });
+    const map = generateMap(seed, { biome: biomeId, guided, legendaryGuaranteed });
     const stats = getSubStats(this.save.upgrades);
-    this.sim = new DiveSim(map, stats);
+    this.sim = new DiveSim(map, stats, { tools: this.save.tools, cinematic: this.save.settings.cinematicFx !== false });
+    this.currentDiveBiome = biomeId;
 
     this.currentDiveNumber = this.save.runsCompleted + 1;
     this.currentDiveGuided = guided;
@@ -749,7 +835,7 @@ class GameApp {
     this.renderer.shakeEnabled = Boolean(this.save.settings.screenShake);
     this.renderer.setSim(this.sim);
 
-    this.fillIntro(guided, seed);
+    this.fillIntro(guided, seed, biomeId);
     this.state = 'dive';
     this.setScreen('dive');
     this.ui.screenDive.classList.remove('result-visible');
@@ -764,9 +850,9 @@ class GameApp {
     this.updateHud();
   }
 
-  fillIntro(guided, seed) {
+  fillIntro(guided, seed, biomeId = 'sulfur_rift') {
     setText(this.ui.introKicker, t('intro.dive', { n: this.currentDiveNumber }));
-    setText(this.ui.introTitle, guided ? t('intro.guided') : t('intro.random', { seed: String(seed).toUpperCase() }));
+    setText(this.ui.introTitle, guided ? t('intro.guided') : `${t('intro.random', { seed: String(seed).toUpperCase() })} · ${t(`biome.${getBiome(biomeId).id}`)}`);
     setText(this.ui.introObjective, t('intro.objective'));
     setText(this.ui.introBoot, t('intro.boot'));
   }
@@ -805,8 +891,9 @@ class GameApp {
     if (!this.sim) return;
     const guided = Boolean(this.sim.map.guided);
     const seed = this.sim.map.seed;
+    const biome = this.sim.map.biome || 'sulfur_rift';
     this.audio.click();
-    this.startDive({ guided, seed });
+    this.startDive({ guided, seed, biome });
   }
 
   setAbandonConfirm(confirm) {
@@ -1015,11 +1102,39 @@ class GameApp {
         break;
       case 'creature_bite':
         this.audio.creatureBite();
-        this.renderer.addShake(18, 0.46);
+        this.renderer.addShake(ev.creatureType === 'warden' ? 22 : 18, 0.5);
         break;
       case 'creature_lost':
         this.audio.creatureLost();
-        this.showTimedAlert('alert.creatureLost', 'alert.creatureLostSub', 'info', 3.0);
+        if (ev.creatureType === 'warden') this.showTimedAlert('alert.wardenLost', 'alert.wardenLostSub', 'info', 3.0);
+        else this.showTimedAlert('alert.creatureLost', 'alert.creatureLostSub', 'info', 3.0);
+        break;
+      case 'tool_used':
+        this.audio.toolUse(ev.tool);
+        if (ev.tool === 'oxygen_canister') this.showTimedAlert('alert.toolOxygen', 'alert.toolOxygenSub', 'info', 2.4, { amount: ev.amount });
+        else if (ev.tool === 'repair_kit') this.showTimedAlert('alert.toolRepair', 'alert.toolRepairSub', 'info', 2.4, { amount: ev.amount });
+        else this.showTimedAlert('alert.toolDecoy', 'alert.toolDecoySub', 'legendary', 2.6);
+        break;
+      case 'tool_denied':
+        this.audio.deny();
+        if (ev.reason === 'empty') this.showTimedAlert('alert.toolEmpty', null, 'warn', 2.2);
+        else if (ev.reason === 'full') this.showTimedAlert('alert.toolFull', null, 'warn', 2.0);
+        else if (ev.reason === 'active') this.showTimedAlert('alert.toolActive', null, 'warn', 2.2);
+        break;
+      case 'supply_used':
+        this.audio.resupply();
+        this.renderer.addShake(1.5, 0.2);
+        this.showTimedAlert('alert.supplyUsed', 'alert.supplyUsedSub', 'info', 3.0, { hull: ev.hull, oxygen: ev.oxygen, decoy: ev.decoy });
+        break;
+      case 'jelly_charge':
+        this.audio.jellyCharge();
+        this.showTimedAlert('alert.jellyCharge', 'alert.jellyChargeSub', 'warn', 1.5);
+        break;
+      case 'jelly_discharge':
+        this.audio.jellyShock();
+        this.renderer.addShake(8, 0.28);
+        if (ev.hit) this.showTimedAlert('alert.jellyShock', null, 'danger', 2.0, { amount: 15 });
+        else this.showTimedAlert('alert.jellyShockMiss', null, 'info', 1.5);
         break;
       case 'oxygen_low':
       case 'hull_low':
@@ -1071,6 +1186,8 @@ class GameApp {
     const cap = stats.cargoCapacity;
     const now = performance.now();
     const touch = this.touchMode;
+    const lang = getLanguage();
+    const station = sim.getNearbyStation();
 
     // ---- vitals
     const o2 = s.oxygen;
@@ -1152,6 +1269,10 @@ class GameApp {
       pKey = keyList[tutStep];
       pText = t(textKeys[tutStep]);
       pCls = 'is-good';
+    } else if (station) {
+      pKey = 'G';
+      pText = t('prompt.supply');
+      pCls = 'is-good';
     } else if (arrived && (s.cargo.length > 0 || sim.extractionRequested)) {
       pKey = 'R';
       pText = t('prompt.extractNear');
@@ -1177,7 +1298,12 @@ class GameApp {
     const lowO2 = o2 <= 45;
     const lowHull = hull <= 35;
     if (chase) {
-      alert = { title: t('alert.chase'), sub: s.lightOn ? t('alert.chaseSub') : t('prompt.chaseDark'), tone: 'danger' };
+      const warden = cr.type === 'warden';
+      alert = {
+        title: t(warden ? 'alert.chaseWarden' : 'alert.chase'),
+        sub: s.lightOn ? t(warden ? 'alert.chaseWardenSub' : 'alert.chaseSub') : t('prompt.chaseDark'),
+        tone: 'danger'
+      };
     } else if (criticalO2 || criticalHull) {
       alert = criticalO2
         ? { title: t('alert.oxygenCritical'), sub: t('alert.oxygenCriticalSub'), tone: 'danger' }
@@ -1236,6 +1362,24 @@ class GameApp {
     setText(u.actReturnLabel, inZone || sim.extracting ? t('hud.ascend') : t('hud.return'));
     u.actReturn.setAttribute('aria-label', t('hud.return'));
     if (u.cdSalvage) u.cdSalvage.textContent = '';
+
+    // ---- tool belt & contextual resupply
+    const toolCounts = { oxygen_canister: sim.tools.oxygen_canister, repair_kit: sim.tools.repair_kit, decoy_beacon: sim.tools.decoy_beacon };
+    setText(u.toolOxygenLabel, TOOLS.oxygen_canister.short[lang]);
+    setText(u.toolRepairLabel, TOOLS.repair_kit.short[lang]);
+    setText(u.toolDecoyLabel, TOOLS.decoy_beacon.short[lang]);
+    setText(u.toolOxygenCount, toolCounts.oxygen_canister);
+    setText(u.toolRepairCount, toolCounts.repair_kit);
+    setText(u.toolDecoyCount, toolCounts.decoy_beacon);
+    u.toolOxygen.classList.toggle('is-empty', toolCounts.oxygen_canister <= 0);
+    u.toolRepair.classList.toggle('is-empty', toolCounts.repair_kit <= 0);
+    u.toolDecoy.classList.toggle('is-empty', toolCounts.decoy_beacon <= 0);
+    u.toolDecoy.classList.toggle('is-active', sim.decoys.length > 0);
+    u.toolOxygen.setAttribute('aria-label', `${TOOLS.oxygen_canister.name[lang]} ×${toolCounts.oxygen_canister}`);
+    u.toolRepair.setAttribute('aria-label', `${TOOLS.repair_kit.name[lang]} ×${toolCounts.repair_kit}`);
+    u.toolDecoy.setAttribute('aria-label', `${TOOLS.decoy_beacon.name[lang]} ×${toolCounts.decoy_beacon}`);
+    u.toolSupply.classList.toggle('hidden', !station);
+    if (station) u.toolSupply.setAttribute('aria-label', t('prompt.supply'));
 
     // ---- extraction progress
     if (sim.extracting) {
@@ -1338,7 +1482,7 @@ class GameApp {
     const res = this.pendingResult;
     const lang = getLanguage();
     const extracted = res.extracted;
-    const reasonKey = extracted ? 'extracted' : ['oxygen', 'hull', 'creature', 'collision'].includes(res.reason) ? res.reason : 'hull';
+    const reasonKey = extracted ? 'extracted' : ['oxygen', 'hull', 'creature', 'collision', 'jelly'].includes(res.reason) ? res.reason : 'hull';
     const fresh = new Set(res.discovered.filter((id) => !this.save.discoveredItems.includes(id)));
     const cashBefore = this.save.cash;
     const cashAfter = extracted ? cashBefore + res.value : cashBefore;
@@ -1365,7 +1509,9 @@ class GameApp {
       [t('result.stat.items'), `${res.stats.itemsSalvaged}`],
       [t('result.stat.damage'), `${Math.round(res.stats.damageTaken)}`],
       [t('result.stat.closeCalls'), `${res.stats.closeCalls}`],
-      [t('result.stat.sonar'), `${res.stats.sonarUses}`]
+      [t('result.stat.sonar'), `${res.stats.sonarUses}`],
+      [t('result.stat.supplies'), `${res.stats.suppliesUsed || 0}`],
+      [t('result.stat.tools'), `${res.stats.toolsUsed || 0}`]
     ]
       .map(([label, value]) => `<div><span>${label}</span><strong>${value}</strong></div>`)
       .join('');
@@ -1399,7 +1545,7 @@ class GameApp {
           <button class="btn ${primaryAction === 'again' ? 'btn-primary' : 'btn-amber'}" type="button" data-result-action="again" data-testid="result-again">${t('result.again')}</button>
           <button class="btn btn-ghost" type="button" data-result-action="upgrades" data-testid="result-upgrades">${t('result.upgrades')}</button>
         </div>
-        <div class="result-seed">${t('result.seed', { seed: String(res.seed).toUpperCase() })}</div>
+        <div class="result-seed">${t('result.seed', { seed: String(res.seed).toUpperCase() })} · ${t(`biome.${getBiome(res.biome || 'sulfur_rift').id}`)}</div>
       </div>
     `;
     this.ui.resultOverlay.innerHTML = html;
@@ -1497,6 +1643,9 @@ class GameApp {
     save.stats.totalSalvaged += res.stats.itemsSalvaged;
     save.stats.totalSonarUses += res.stats.sonarUses;
     save.stats.totalDamageTaken += res.stats.damageTaken;
+    if (res.toolsLeft) save.tools = sanitizeTools(res.toolsLeft);
+    save.stats.totalToolsUsed = (save.stats.totalToolsUsed || 0) + (res.stats.toolsUsed || 0);
+    save.stats.totalSuppliesUsed = (save.stats.totalSuppliesUsed || 0) + (res.stats.suppliesUsed || 0);
     save.firstRunDone = true;
 
     this._lastFinalizedExtracted = res.extracted;
@@ -1565,6 +1714,7 @@ class GameApp {
 
   buildUpgradesHTML() {
     const s = this.save;
+    const lang = getLanguage();
     const unit = (key, value) => (key === 'oxygen' ? `${value} ${t('unit.sec')}` : `${value}px`);
     const cards = UPGRADE_KEYS.map((key) => {
       const def = UPGRADES[key];
@@ -1633,10 +1783,42 @@ class GameApp {
       </section>
     `;
 
+    const toolCards = TOOL_IDS.map((id) => {
+      const def = TOOLS[id];
+      const stock = Number(s.tools?.[id] || 0);
+      const maxed = stock >= TOOL_MAX;
+      const can = canBuyTool(s, id);
+      let btn;
+      if (maxed) btn = `<button class="btn" type="button" disabled data-testid="buy-tool-${id}">${t('upgrades.toolMax')} · ${stock}/${TOOL_MAX}</button>`;
+      else if (can) btn = `<button class="btn btn-amber" type="button" data-action="buy-tool" data-tool="${id}" data-testid="buy-tool-${id}">${t('upgrades.buyTool')} · ¥${formatMoney(def.price)}</button>`;
+      else btn = `<button class="btn" type="button" disabled data-testid="buy-tool-${id}">${t('upgrades.toolPoor')} · ¥${formatMoney(def.price)}</button>`;
+      return `
+        <article class="supply-card" data-tool-card="${id}" style="--tool-color:${def.color}">
+          <div class="supply-top">
+            <span class="supply-icon">${uiIcon(def.icon)}</span>
+            <div class="supply-copy"><strong>${def.name[lang]}</strong><small>${def.desc[lang]}</small></div>
+          </div>
+          <div class="supply-foot">
+            <span class="supply-stock">${t('upgrades.stockLabel', { stock, max: TOOL_MAX })}</span>
+            ${btn}
+          </div>
+        </article>
+      `;
+    }).join('');
+    const supplyRack = `
+      <section class="supply-rack" aria-label="${t('upgrades.supplyTitle')}">
+        <div class="supply-rack-head">
+          <div><h3>${t('upgrades.supplyTitle')}</h3><p>${t('upgrades.supplyDesc')}</p></div>
+        </div>
+        <div class="supply-grid">${toolCards}</div>
+      </section>
+    `;
+
     return `
       ${this.modalHeader(t('upgrades.sub'), t('upgrades.title'), t('upgrades.note'), `<div class="modal-cash"><span>${t('upgrades.cash')}</span><strong data-testid="modal-cash">¥${formatMoney(s.cash)}</strong></div>`)}
       <div class="upgrade-grid">${cards}</div>
       ${debtCard}
+      ${supplyRack}
       <div class="modal-footer">
         <button class="btn" type="button" data-action="close-modal">${t('upgrades.close')}</button>
       </div>
@@ -1677,6 +1859,25 @@ class GameApp {
       this.audio.deny();
       this.toast(t('upgrades.debtPoor', { amount: formatMoney(res.needed || ECONOMY.debtPayStep) }), 'warn');
     }
+    if (this.modalOpen && this.modalType === 'upgrades') this.openModal('upgrades', this.buildUpgradesHTML(), true);
+  }
+
+  purchaseTool(type) {
+    const def = TOOLS[type];
+    if (!def) return;
+    const lang = getLanguage();
+    const res = buyTool(this.save, type);
+    if (res.ok) {
+      this.persist();
+      this.audio.coins();
+      this.toast(t('upgrades.toolBought', { name: def.name[lang], stock: res.stock, max: TOOL_MAX }), 'good');
+    } else {
+      this.audio.deny();
+      if (res.reason === 'full') this.toast(`${t('upgrades.toolMax')} · ${res.stock}/${res.max}`, 'warn');
+      else this.toast(`${t('upgrades.toolPoor')} · ¥${formatMoney(def.price)}`, 'warn');
+    }
+    this.clearTextCache();
+    this.refreshMenu();
     if (this.modalOpen && this.modalType === 'upgrades') this.openModal('upgrades', this.buildUpgradesHTML(), true);
   }
 
@@ -1925,6 +2126,27 @@ class GameApp {
           x: rect.left + (item.x - r.camX) * r.view.scale,
           y: rect.top + (item.y - r.camY) * r.view.scale
         };
+      },
+      teleportStation(index = 0) {
+        const sim = app.sim;
+        const st = sim?.stations?.[index];
+        if (!st) return null;
+        api.teleport(st.x - (st.r - 12), st.y);
+        return { x: st.x, y: st.y };
+      },
+      teleportNearJelly(index = 0, radius = 86) {
+        const sim = app.sim;
+        const jelly = sim?.creatures?.filter((c) => c.type === 'jelly')?.[index];
+        if (!jelly) return null;
+        api.teleport(jelly.x + radius, jelly.y);
+        return { x: jelly.x, y: jelly.y };
+      },
+      teleportNearCreature(offsetX = 140, offsetY = 0) {
+        const sim = app.sim;
+        const cr = sim?.creatures?.[0];
+        if (!cr) return null;
+        api.teleport(cr.x + offsetX, cr.y + offsetY);
+        return { x: cr.x, y: cr.y, type: cr.type };
       }
     };
     window.__ABYSS__ = api;

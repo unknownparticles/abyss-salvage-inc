@@ -33,6 +33,11 @@ export class MenuSceneRenderer {
     this.w = 1280;
     this.h = 720;
     this.dpr = 1;
+    this.cinematicFx = true;
+    this.px = 0;
+    this.py = 0;
+    this.targetX = 0;
+    this.targetY = 0;
     this.resize();
   }
 
@@ -48,6 +53,11 @@ export class MenuSceneRenderer {
     this.canvas.height = Math.round(h * dpr);
   }
 
+  setParallax(x, y) {
+    this.targetX = clamp(x, -1, 1);
+    this.targetY = clamp(y, -1, 1);
+  }
+
   render(now) {
     const ctx = this.ctx;
     const w = this.w;
@@ -56,6 +66,9 @@ export class MenuSceneRenderer {
     const s = clamp(Math.min(w / 1280, h / 720), 0.48, 1.75);
     const cx = w * 0.515;
     const cy = h * 0.575;
+    const k = this.cinematicFx ? 0.08 : 0;
+    this.px += (this.targetX - this.px) * k;
+    this.py += (this.targetY - this.py) * k;
 
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
@@ -112,25 +125,74 @@ export class MenuSceneRenderer {
     for (let i = 0; i < 7; i++) this._drawKelp(ctx, w * 0.025 + i * 24 * s, h + 30, (180 + h01(i, 7) * 170) * s, i * 1.3 + t, s, '#0b3235', 0.85);
     for (let i = 0; i < 6; i++) this._drawKelp(ctx, w * 0.86 + i * 28 * s, h + 24, (160 + h01(i, 8) * 150) * s, i * 1.7 + t, s, '#0a2c33', 0.8);
 
+    // ---- Deep-water glow pool behind the dock (layered depth).
+    const pool = ctx.createRadialGradient(cx, cy + 20 * s, 20 * s, cx, cy + 40 * s, 420 * s);
+    pool.addColorStop(0, 'rgba(70,165,175,.24)');
+    pool.addColorStop(0.5, 'rgba(40,115,135,.1)');
+    pool.addColorStop(1, 'rgba(20,70,90,0)');
+    ctx.fillStyle = pool;
+    ctx.fillRect(cx - 430 * s, cy - 380 * s, 860 * s, 800 * s);
+
+    // ---- Parallax mid-ground group (dock, hero sub, crane, moorings).
+    ctx.save();
+    ctx.translate(-this.px * 10 * s, -this.py * 6 * s);
+
     // ---- Dock gantry framing the submarine.
     this._drawGantry(ctx, cx, cy, s, t);
+
+    // ---- Sweeping volumetric spotlight from the gantry.
+    if (this.cinematicFx) {
+      const sweep = Math.sin(t * 0.32) * 0.3;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const cone = ctx.createLinearGradient(0, cy - 210 * s, 0, cy + 160 * s);
+      cone.addColorStop(0, `rgba(190,245,252,${0.13 + 0.035 * Math.sin(t * 0.7)})`);
+      cone.addColorStop(0.6, 'rgba(150,232,242,.055)');
+      cone.addColorStop(1, 'rgba(120,220,235,0)');
+      ctx.fillStyle = cone;
+      ctx.beginPath();
+      ctx.moveTo(cx - 26 * s, cy - 206 * s);
+      ctx.lineTo(cx + 76 * s, cy - 206 * s);
+      ctx.lineTo(cx + (330 + sweep * 300) * s, cy + 170 * s);
+      ctx.lineTo(cx - (270 - sweep * 230) * s, cy + 170 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
 
     // ---- Dock pad under the sub.
     this._drawPad(ctx, cx + 16 * s, cy + 114 * s, s, t);
 
-    // ---- Submarine shadow.
+    // ---- Submarine floating shadow (larger and softer for a hovering 3D read).
     ctx.save();
-    ctx.fillStyle = 'rgba(0,0,0,.5)';
+    ctx.fillStyle = 'rgba(0,0,0,.34)';
     ctx.beginPath();
-    ctx.ellipse(cx + 32 * s, cy + 132 * s, 235 * s, 38 * s, -0.04, 0, TAU);
+    ctx.ellipse(cx + 40 * s, cy + 142 * s, 252 * s, 44 * s, -0.04, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,.52)';
+    ctx.beginPath();
+    ctx.ellipse(cx + 30 * s, cy + 128 * s, 226 * s, 36 * s, -0.04, 0, TAU);
     ctx.fill();
     ctx.restore();
 
     // ---- Hero sub.
     this._drawHeroSub(ctx, cx, cy, s, t);
 
+    // ---- Rim-light / lens bloom on the hero sub.
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const rim = ctx.createRadialGradient(cx - 60 * s, cy - 65 * s, 2, cx - 60 * s, cy - 65 * s, 190 * s);
+    rim.addColorStop(0, 'rgba(210,245,250,.2)');
+    rim.addColorStop(0.5, 'rgba(150,220,235,.06)');
+    rim.addColorStop(1, 'rgba(120,200,220,0)');
+    ctx.fillStyle = rim;
+    ctx.fillRect(cx - 280 * s, cy - 200 * s, 440 * s, 300 * s);
+    ctx.restore();
+
     // ---- Mooring cables & clamps in front of the sub.
     this._drawMoorings(ctx, cx, cy, s, t);
+
+    ctx.restore();
 
     // ---- Foreground bubbles.
     for (let i = 0; i < 18; i++) {
@@ -150,9 +212,12 @@ export class MenuSceneRenderer {
       ctx.fill();
     }
 
-    // ---- Foreground kelp silhouettes.
+    // ---- Foreground kelp silhouettes (move opposite to the mid-ground for depth).
+    ctx.save();
+    ctx.translate(this.px * 24 * s, this.py * 7 * s);
     for (let i = 0; i < 4; i++) this._drawKelp(ctx, w * 0.02 + i * 38 * s, h + 40, (210 + h01(i, 13) * 100) * s, i * 2.1 + t * 1.15, s * 1.2, '#04171e', 0.96, true);
     for (let i = 0; i < 3; i++) this._drawKelp(ctx, w * 0.95 - i * 42 * s, h + 40, (190 + h01(i, 14) * 90) * s, i * 1.8 + t * 1.05, s * 1.15, '#04151c', 0.95, true);
+    ctx.restore();
 
     // ---- Marine snow.
     for (let i = 0; i < 90; i++) {

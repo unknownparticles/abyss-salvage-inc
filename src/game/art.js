@@ -4,6 +4,24 @@ import { RARITY } from '../core/items.js';
 
 const TAU = Math.PI * 2;
 
+export const BIOME_PALETTES = {
+  sulfur_rift: {
+    bg: ['#0d3949', '#0a2a39', '#071d2b', '#04121c'],
+    explore: '#1f7276', explore2: '#1f9382', ruin: '#6250b4', deep: '#15465a',
+    siltA: '#2f7680', siltB: '#205e6b', light: '#cdeff2'
+  },
+  kelp_labyrinth: {
+    bg: ['#0d4039', '#0a342f', '#072624', '#041617'],
+    explore: '#2f8f6d', explore2: '#2fa17c', ruin: '#625bb4', deep: '#1c5e4f',
+    siltA: '#3c9174', siltB: '#286a5a', light: '#d5f5df'
+  },
+  crystal_abyss: {
+    bg: ['#0b304f', '#092642', '#07192f', '#030c1a'],
+    explore: '#2f6fa4', explore2: '#3484bc', ruin: '#7c5bdb', deep: '#1c4a7a',
+    siltA: '#3a709f', siltB: '#254d70', light: '#ddd9ff'
+  }
+};
+
 export function rgba(hex, alpha = 1) {
   if (!hex) return `rgba(255,255,255,${alpha})`;
   if (hex.startsWith('rgba') || hex.startsWith('rgb')) return hex;
@@ -243,43 +261,90 @@ export function drawRock(ctx, rock) {
     const rr = r * rng.float(0.86, 1.02);
     pts.push({ x: Math.cos(a) * rr, y: Math.sin(a) * rr });
   }
+  // 2.5D: key light top-left, extruded body toward bottom-right.
+  const ex = Math.max(5, r * 0.2);
+  const ey = Math.max(7, r * 0.28);
   const palettes = {
-    rock: ['#3b5a63', '#1c333c', 'rgba(150,200,200,.32)'],
-    basalt: ['#343b4c', '#151a25', 'rgba(150,175,210,.3)'],
-    red_rock: ['#5a3830', '#281715', 'rgba(240,150,110,.3)']
+    rock: ['#557f8b', '#1e3a45', '#08141b', 'rgba(190,238,234,.58)'],
+    basalt: ['#505c76', '#171f31', '#070b14', 'rgba(196,210,255,.55)'],
+    red_rock: ['#82503f', '#2e1a16', '#120908', 'rgba(255,176,128,.55)']
   };
-  const [c1, c2, rim] = palettes[rock.kind] || palettes.rock;
+  const [c1, c2, c3, rim] = palettes[rock.kind] || palettes.rock;
 
-  // Cast shadow.
+  // Floating soft cast shadow + contact AO.
   ctx.save();
-  ctx.translate(9, 11);
+  ctx.translate(ex * 1.95, ey * 2.1);
   smoothClosedPath(ctx, pts);
-  ctx.fillStyle = 'rgba(0,0,0,.48)';
+  ctx.fillStyle = 'rgba(0,0,0,.42)';
+  ctx.fill();
+  ctx.restore();
+  ctx.save();
+  ctx.translate(ex * 0.55, ey * 0.62);
+  smoothClosedPath(ctx, pts);
+  ctx.fillStyle = 'rgba(0,0,0,.5)';
   ctx.fill();
   ctx.restore();
 
-  const g = ctx.createRadialGradient(-r * 0.34, -r * 0.4, r * 0.1, 0, 0, r * 1.05);
+  // Extruded side wall.
+  ctx.save();
+  ctx.translate(ex, ey);
+  const sg = ctx.createLinearGradient(-r * 0.5, -r * 0.2, r * 0.7, r * 0.9);
+  sg.addColorStop(0, c2);
+  sg.addColorStop(0.55, c3);
+  sg.addColorStop(1, '#020609');
+  smoothClosedPath(ctx, pts);
+  ctx.fillStyle = sg;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,.4)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  // Vertical facets to sell the block thickness.
+  ctx.strokeStyle = 'rgba(255,255,255,.055)';
+  ctx.lineWidth = 1.2;
+  for (let i = 0; i < 5; i++) {
+    const p0 = pts[(i * 2 + 1) % n];
+    if (p0.y < 0) continue;
+    ctx.beginPath();
+    ctx.moveTo(p0.x, p0.y + ey * 0.1);
+    ctx.lineTo(p0.x - ex * 0.15, p0.y + ey * 0.82);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Raised top face.
+  const g = ctx.createRadialGradient(-r * 0.36, -r * 0.42, r * 0.08, 0, 0, r * 1.05);
   g.addColorStop(0, c1);
-  g.addColorStop(0.65, c2);
-  g.addColorStop(1, '#0c161c');
+  g.addColorStop(0.58, c2);
+  g.addColorStop(1, '#0c1820');
   smoothClosedPath(ctx, pts);
   ctx.fillStyle = g;
   ctx.fill();
   ctx.strokeStyle = rim;
-  ctx.lineWidth = Math.max(1.4, r * 0.035);
+  ctx.lineWidth = Math.max(1.5, r * 0.04);
   ctx.stroke();
 
-  // Top facet.
+  // Top-left edge light + inner facet.
   const top = pts.map((p) => ({ x: p.x * 0.6 - r * 0.12, y: p.y * 0.6 - r * 0.16 }));
   smoothClosedPath(ctx, top);
-  ctx.fillStyle = rgba('#ffffff', rock.kind === 'red_rock' ? 0.065 : 0.075);
+  ctx.fillStyle = 'rgba(255,255,255,.12)';
   ctx.fill();
-  ctx.strokeStyle = rgba('#ffffff', 0.09);
-  ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(255,255,255,.17)';
+  ctx.lineWidth = 1.1;
   ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,.34)';
+  ctx.lineWidth = Math.max(1.5, r * 0.035);
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 4; i++) {
+    const a = pts[i % n];
+    if (a.x + a.y > r * 0.2) continue;
+    ctx.beginPath();
+    ctx.moveTo(a.x * 0.82, a.y * 0.82);
+    ctx.lineTo(a.x * 0.94 - 1, a.y * 0.94 - 1.5);
+    ctx.stroke();
+  }
 
   // Cracks.
-  ctx.strokeStyle = 'rgba(0,0,0,.38)';
+  ctx.strokeStyle = 'rgba(0,0,0,.42)';
   ctx.lineWidth = Math.max(1, r * 0.03);
   const crackCount = 2 + rng.int(0, 2);
   for (let i = 0; i < crackCount; i++) {
@@ -288,7 +353,7 @@ export function drawRock(ctx, rock) {
     let y = rng.float(-r * 0.2, r * 0.2);
     ctx.beginPath();
     ctx.moveTo(x, y);
-    for (let s = 0; s < 3; s++) {
+    for (let k = 0; k < 3; k++) {
       const len = r * rng.float(0.16, 0.28);
       a += rng.float(-0.7, 0.7);
       x += Math.cos(a) * len;
@@ -299,24 +364,24 @@ export function drawRock(ctx, rock) {
   }
 
   // Moss / barnacle specks.
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 8; i++) {
     const a = rng.float(0, TAU);
     const rr = rng.float(0.1, 0.72) * r;
-    ctx.fillStyle = rock.kind === 'red_rock' ? 'rgba(230,140,95,.18)' : 'rgba(130,185,165,.2)';
+    ctx.fillStyle = rock.kind === 'red_rock' ? 'rgba(240,150,105,.24)' : rock.kind === 'basalt' ? 'rgba(150,190,255,.24)' : 'rgba(140,200,175,.24)';
     ctx.beginPath();
     ctx.arc(Math.cos(a) * rr - r * 0.12, Math.sin(a) * rr - r * 0.16, rng.float(1, 2.6), 0, TAU);
     ctx.fill();
   }
   if (rock.kind === 'red_rock') {
-    ctx.strokeStyle = 'rgba(255,105,70,.24)';
-    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = 'rgba(255,120,80,.4)';
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.moveTo(-r * 0.3, r * 0.1); ctx.lineTo(-r * 0.06, -r * 0.1); ctx.lineTo(r * 0.1, r * 0.14); ctx.lineTo(r * 0.36, -r * 0.05);
     ctx.stroke();
   }
   if (rock.kind === 'basalt') {
-    ctx.fillStyle = 'rgba(120,225,230,.35)';
-    for (let i = 0; i < 3; i++) {
+    ctx.fillStyle = 'rgba(170,205,255,.6)';
+    for (let i = 0; i < 4; i++) {
       const a = rng.float(0, TAU);
       ctx.beginPath();
       ctx.arc(Math.cos(a) * r * 0.35, Math.sin(a) * r * 0.35 - r * 0.1, rng.float(1.2, 2.2), 0, TAU);
@@ -348,24 +413,55 @@ export function drawWreck(ctx, wreck) {
     ctx.closePath();
   };
 
-  // Shadow.
+  // 2.5D: far cast shadow, extruded hull side wall, then raised deck.
   ctx.save();
-  ctx.translate(12, 15);
+  ctx.translate(24, 32);
   hullPath();
-  ctx.fillStyle = 'rgba(0,0,0,.5)';
+  ctx.fillStyle = 'rgba(0,0,0,.46)';
   ctx.fill();
   ctx.restore();
+  ctx.save();
+  ctx.translate(10, 15);
+  hullPath();
+  const sideGrad = ctx.createLinearGradient(0, -34, 0, 36);
+  sideGrad.addColorStop(0, '#1c2427');
+  sideGrad.addColorStop(0.55, '#0a1216');
+  sideGrad.addColorStop(1, '#03080b');
+  ctx.fillStyle = sideGrad;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,.45)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.restore();
 
-  // Hull.
+  // Raised hull.
   const hullGrad = ctx.createLinearGradient(0, -34, 0, 34);
-  hullGrad.addColorStop(0, '#555a50');
-  hullGrad.addColorStop(0.45, '#3f443d');
-  hullGrad.addColorStop(1, '#292e2d');
+  hullGrad.addColorStop(0, '#757a69');
+  hullGrad.addColorStop(0.32, '#565d51');
+  hullGrad.addColorStop(0.7, '#353c39');
+  hullGrad.addColorStop(1, '#232a2b');
   hullPath();
   ctx.fillStyle = hullGrad;
   ctx.fill();
-  ctx.strokeStyle = 'rgba(185,175,135,.55)';
+  ctx.strokeStyle = 'rgba(215,203,158,.7)';
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
+  // Inner rim shadow + top-left highlight for thickness.
+  ctx.save();
+  hullPath();
+  ctx.clip();
+  ctx.strokeStyle = 'rgba(0,0,0,.35)';
+  ctx.lineWidth = 7;
+  ctx.translate(3, 4);
+  hullPath();
+  ctx.stroke();
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(255,245,205,.42)';
   ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(-92, -22);
+  ctx.quadraticCurveTo(-78, -31, -56, -31);
+  ctx.lineTo(28, -31);
   ctx.stroke();
 
   // Deck plates.
@@ -413,8 +509,11 @@ export function drawWreck(ctx, wreck) {
   }
 
   // Superstructure block.
-  ctx.fillStyle = '#343c39';
-  ctx.strokeStyle = 'rgba(175,170,135,.5)';
+  ctx.fillStyle = 'rgba(0,0,0,.4)';
+  roundRectPath(ctx, -64, -10, 44, 28, 4);
+  ctx.fill();
+  ctx.fillStyle = '#475350';
+  ctx.strokeStyle = 'rgba(210,200,160,.62)';
   ctx.lineWidth = 1.6;
   roundRectPath(ctx, -68, -17, 44, 28, 4);
   ctx.fill();
@@ -491,18 +590,30 @@ export function drawRuin(ctx, ruin) {
   ctx.save();
   ctx.translate(x, y);
 
-  // Circular carved plinth.
-  const base = ctx.createRadialGradient(-28, -34, 10, 0, 0, 132);
-  base.addColorStop(0, '#2e4558');
-  base.addColorStop(0.55, '#1a2b3c');
-  base.addColorStop(1, '#0b1622');
-  ctx.fillStyle = 'rgba(0,0,0,.45)';
-  ctx.beginPath(); ctx.ellipse(10, 13, 132, 128, 0, 0, TAU); ctx.fill();
+  // Circular carved plinth: floating shadow, extruded rim wall, raised top.
+  const base = ctx.createRadialGradient(-30, -36, 10, 0, 0, 132);
+  base.addColorStop(0, '#3a556b');
+  base.addColorStop(0.55, '#1d3145');
+  base.addColorStop(1, '#0c1826');
+  ctx.fillStyle = 'rgba(0,0,0,.46)';
+  ctx.beginPath(); ctx.ellipse(20, 26, 134, 128, 0, 0, TAU); ctx.fill();
+  const sideG = ctx.createLinearGradient(0, -116, 0, 150);
+  sideG.addColorStop(0, '#0b1622');
+  sideG.addColorStop(0.6, '#060e17');
+  sideG.addColorStop(1, '#02060a');
+  ctx.fillStyle = sideG;
+  ctx.beginPath(); ctx.arc(8, 13, 128, 0, TAU); ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,.5)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
   ctx.fillStyle = base;
   ctx.beginPath(); ctx.arc(0, 0, 126, 0, TAU); ctx.fill();
-  ctx.strokeStyle = 'rgba(155,190,220,.28)';
-  ctx.lineWidth = 2.4;
+  ctx.strokeStyle = 'rgba(176,214,240,.48)';
+  ctx.lineWidth = 2.6;
   ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,.16)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.arc(0, 0, 122, Math.PI * 0.86, Math.PI * 1.56); ctx.stroke();
 
   // Concentric rings and inscribed geometry.
   ctx.strokeStyle = 'rgba(160,195,225,.2)';
@@ -559,13 +670,21 @@ export function drawRuin(ctx, ruin) {
   ag.addColorStop(0, '#526a80');
   ag.addColorStop(0.6, '#2a3c50');
   ag.addColorStop(1, '#131f2c');
-  ctx.fillStyle = 'rgba(0,0,0,.5)';
-  ctx.beginPath(); ctx.arc(5, 7, 28, 0, TAU); ctx.fill();
+  ctx.fillStyle = 'rgba(0,0,0,.55)';
+  ctx.beginPath(); ctx.arc(10, 14, 29, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#07101a';
+  ctx.beginPath(); ctx.arc(4, 6, 27, 0, TAU); ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,.5)';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
   ctx.fillStyle = ag;
   ctx.beginPath(); ctx.arc(0, 0, 27, 0, TAU); ctx.fill();
-  ctx.strokeStyle = 'rgba(217,174,255,.55)';
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(232,200,255,.72)';
+  ctx.lineWidth = 2.2;
   ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,.18)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.arc(0, 0, 23, Math.PI * 0.9, Math.PI * 1.55); ctx.stroke();
   ctx.strokeStyle = 'rgba(217,174,255,.65)';
   ctx.lineWidth = 1.5;
   ctx.beginPath(); ctx.moveTo(0, -14); ctx.lineTo(9, 0); ctx.lineTo(0, 14); ctx.lineTo(-9, 0); ctx.closePath(); ctx.stroke();
@@ -580,12 +699,17 @@ export function drawRuin(ctx, ruin) {
   for (const p of ruin.pillars) {
     ctx.save();
     ctx.translate(p.x, p.y);
-    ctx.fillStyle = 'rgba(0,0,0,.5)';
-    ctx.beginPath(); ctx.ellipse(6, 8, p.r + 3, p.r + 2, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,.52)';
+    ctx.beginPath(); ctx.ellipse(10, 14, p.r + 4, p.r + 3, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#08121b';
+    ctx.beginPath(); ctx.arc(4, 6, p.r, 0, TAU); ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,.5)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
     if (p.broken) {
       const pg = ctx.createLinearGradient(-p.r, -p.r, p.r, p.r);
-      pg.addColorStop(0, '#61798a');
-      pg.addColorStop(1, '#223442');
+      pg.addColorStop(0, '#7e9cae');
+      pg.addColorStop(1, '#1f3242');
       ctx.fillStyle = pg;
       ctx.beginPath();
       const pts = [];
@@ -600,9 +724,9 @@ export function drawRuin(ctx, ruin) {
       ctx.stroke();
     } else {
       const pg = ctx.createRadialGradient(-p.r * 0.35, -p.r * 0.4, 2, 0, 0, p.r);
-      pg.addColorStop(0, '#7892a2');
-      pg.addColorStop(0.55, '#3c5366');
-      pg.addColorStop(1, '#182836');
+      pg.addColorStop(0, '#96b3c4');
+      pg.addColorStop(0.5, '#49667c');
+      pg.addColorStop(1, '#172838');
       ctx.fillStyle = pg;
       ctx.beginPath(); ctx.arc(0, 0, p.r, 0, TAU); ctx.fill();
       ctx.strokeStyle = 'rgba(205,225,240,.5)';
@@ -744,6 +868,26 @@ export function drawDecor(ctx, d, t = 0) {
       ctx.shadowBlur = 0;
       break;
     }
+    case 'crystal_spire': {
+      const g = ctx.createRadialGradient(0, -8, 2, 0, -8, 30);
+      g.addColorStop(0, 'rgba(160,130,255,.35)');
+      g.addColorStop(0.55, 'rgba(120,100,230,.12)');
+      g.addColorStop(1, 'rgba(110,90,220,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(0, -8, 30, 0, TAU); ctx.fill();
+      const shards = [[-10, 8, 6, -20, 15], [5, 10, 8, -28, 20], [15, 11, 10, -14, 18], [-2, 12, 6, -12, 24]];
+      for (const [bx, by, bw, h, sw] of shards) {
+        ctx.fillStyle = 'rgba(0,0,0,.35)';
+        ctx.beginPath(); ctx.ellipse(bx + 4, by + 4, bw + 4, 4, 0, 0, TAU); ctx.fill();
+        ctx.fillStyle = '#3a3b83'; ctx.strokeStyle = '#b7a6ff'; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + bw * 0.45, by + h * 0.45); ctx.lineTo(bx, by + h); ctx.lineTo(bx - bw * 0.45, by + h * 0.45); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(bx, by + h); ctx.lineTo(bx + bw * 0.45, by + h * 0.45); ctx.lineTo(bx - bw * 0.45, by + h * 0.45); ctx.closePath();
+        ctx.fillStyle = 'rgba(190,175,255,.45)'; ctx.fill();
+        ctx.strokeStyle = 'rgba(230,225,255,.6)'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx, by + h); ctx.moveTo(bx - bw * 0.45, by + h * 0.45); ctx.lineTo(bx + bw * 0.45, by + h * 0.45); ctx.stroke();
+      }
+      break;
+    }
     default:
       break;
   }
@@ -756,18 +900,30 @@ function drawExtractionPad(ctx, map) {
   const e = map.extraction;
   ctx.save();
   ctx.translate(e.x, e.y);
-  // Outer shadow and metal deck.
-  ctx.fillStyle = 'rgba(0,0,0,.42)';
-  ctx.beginPath(); ctx.arc(8, 10, e.r + 5, 0, TAU); ctx.fill();
+  // Outer shadow, extruded steel rim and raised deck.
+  ctx.fillStyle = 'rgba(0,0,0,.46)';
+  ctx.beginPath(); ctx.arc(16, 22, e.r + 9, 0, TAU); ctx.fill();
+  const rimG = ctx.createLinearGradient(0, -e.r, 0, e.r + 20);
+  rimG.addColorStop(0, '#0c222c');
+  rimG.addColorStop(0.6, '#061117');
+  rimG.addColorStop(1, '#02070b');
+  ctx.fillStyle = rimG;
+  ctx.beginPath(); ctx.arc(7, 11, e.r + 2, 0, TAU); ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,.5)';
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
   const deck = ctx.createRadialGradient(-30, -34, 10, 0, 0, e.r);
-  deck.addColorStop(0, '#194350');
-  deck.addColorStop(0.6, '#0d2b36');
-  deck.addColorStop(1, '#071820');
+  deck.addColorStop(0, '#22596a');
+  deck.addColorStop(0.58, '#113644');
+  deck.addColorStop(1, '#071a23');
   ctx.fillStyle = deck;
   ctx.beginPath(); ctx.arc(0, 0, e.r, 0, TAU); ctx.fill();
-  ctx.strokeStyle = 'rgba(87,214,197,.42)';
-  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(125,235,225,.62)';
+  ctx.lineWidth = 3.2;
   ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,.22)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.arc(0, 0, e.r - 4, Math.PI * 0.86, Math.PI * 1.48); ctx.stroke();
   ctx.strokeStyle = 'rgba(160,225,220,.24)';
   ctx.lineWidth = 1.4;
   ctx.beginPath(); ctx.arc(0, 0, e.r - 16, 0, TAU); ctx.stroke();
@@ -826,23 +982,24 @@ export function buildStaticMap(map) {
   const ctx = canvas.getContext('2d');
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
+  const pal = BIOME_PALETTES[map.palette] || BIOME_PALETTES.sulfur_rift;
 
   // 1. Base depth gradient.
   const bg = ctx.createLinearGradient(0, 0, map.width, map.height);
-  bg.addColorStop(0, '#0b3444');
-  bg.addColorStop(0.42, '#092735');
-  bg.addColorStop(0.78, '#071c29');
-  bg.addColorStop(1, '#04111b');
+  bg.addColorStop(0, pal.bg[0]);
+  bg.addColorStop(0.42, pal.bg[1]);
+  bg.addColorStop(0.78, pal.bg[2]);
+  bg.addColorStop(1, pal.bg[3]);
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, map.width, map.height);
 
   // 2. Broad light pools per zone.
-  radialPatch(ctx, 520, 650, 480, '#1d6b6d', 0.34);
-  radialPatch(ctx, map.spawn.x, map.spawn.y, 320, '#1e8c7c', 0.3);
-  for (const w of map.wrecks) radialPatch(ctx, w.x, w.y, 250, '#8a683c', 0.19);
-  radialPatch(ctx, map.ruins[0].x, map.ruins[0].y, 310, '#5d4ba8', 0.3);
-  radialPatch(ctx, map.danger.x, map.danger.y, 330, '#7a2b24', 0.38);
-  radialPatch(ctx, 1400, 980, 380, '#123e50', 0.2);
+  radialPatch(ctx, 560, 620, 560, pal.explore, 0.3);
+  radialPatch(ctx, map.spawn.x, map.spawn.y, 320, pal.explore2, 0.3);
+  for (const w of map.wrecks) radialPatch(ctx, w.x, w.y, 260, '#9a7442', 0.2);
+  radialPatch(ctx, map.ruins[0].x, map.ruins[0].y, 320, pal.ruin, 0.32);
+  radialPatch(ctx, map.danger.x, map.danger.y, 330, '#843028', 0.38);
+  radialPatch(ctx, 1400, 980, 380, pal.deep, 0.24);
 
   const rng = new RNG(`seabed:${map.seed}`);
   // 3. Silt banks & contour strata.
@@ -851,12 +1008,21 @@ export function buildStaticMap(map) {
     const cy = rng.float(80, map.height - 80);
     const rx = rng.float(110, 330);
     const ry = rx * rng.float(0.35, 0.7);
-    const col = i % 3 === 0 ? '#2c6f76' : i % 3 === 1 ? '#0a2232' : '#1f5a64';
+    const col = i % 3 === 0 ? pal.siltA : i % 3 === 1 ? pal.bg[2] : pal.siltB;
     fillBlob(ctx, rng, cx, cy, rx, ry, rgba(col, rng.float(0.07, 0.16)), rgba('#a8d6d2', rng.float(0.035, 0.075)), 1.4, 0.3, 14);
     if (i % 2 === 0) {
       fillBlob(ctx, rng, cx + rng.float(-30, 30), cy + rng.float(-14, 14), rx * 0.68, ry * 0.6, null, rgba('#a8d6d2', 0.055), 1.2, 0.3, 12);
     }
   }
+  // Static caustic web impression (animated layer adds drifting highlights later).
+  for (let i = 0; i < 22; i++) {
+    const cx = rng.float(120, map.width - 120);
+    const cy = rng.float(120, map.height - 120);
+    const rx = rng.float(70, 190);
+    const ry = rx * rng.float(0.35, 0.6);
+    fillBlob(ctx, rng, cx, cy, rx, ry, null, rgba(pal.light, rng.float(0.035, 0.075)), 1.5, 0.3, 10);
+  }
+
   // Dark trenches.
   for (let i = 0; i < 7; i++) {
     ctx.strokeStyle = `rgba(2,10,16,${rng.float(0.16, 0.3)})`;
@@ -902,9 +1068,9 @@ export function buildStaticMap(map) {
   // Zone labels stencilled onto the seabed.
   ctx.save();
   ctx.textAlign = 'center';
-  ctx.fillStyle = 'rgba(140,220,215,.11)';
+  ctx.fillStyle = rgba(pal.light, 0.12);
   ctx.font = '700 25px "DIN Alternate", "Arial Narrow", sans-serif';
-  ctx.fillText('EXPLORATION SECTOR // 01', 520, 388);
+  ctx.fillText(map.zoneLabel || 'EXPLORATION SECTOR // 01', (map.zones.find((z) => z.type === 'explore') || { x: 520 }).x, 388);
   ctx.fillStyle = 'rgba(240,150,125,.12)';
   ctx.fillText('DANGER // BIOLOGICAL SIGNATURE', map.danger.x, map.danger.y + 150);
   ctx.fillStyle = 'rgba(217,174,255,.16)';

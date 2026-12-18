@@ -2,7 +2,7 @@
 import { clamp, easeOutCubic, WORLD, SUB_BASE, CREATURE, dist } from '../core/config.js';
 import { ITEMS, RARITY, itemName } from '../core/items.js';
 import { t as tr, getLanguage } from '../core/i18n.js';
-import { rgba, roundRectPath, buildStaticMap, drawItemGlyph } from './art.js';
+import { rgba, roundRectPath, buildStaticMap, drawItemGlyph, BIOME_PALETTES } from './art.js';
 
 const TAU = Math.PI * 2;
 const LIGHT_DARKNESS = 'rgba(2, 8, 16, 0.865)';
@@ -30,6 +30,7 @@ function itemBob(item, t) {
 }
 
 export function creatureLureLocal(cr) {
+  if (cr.type === 'warden') return { x: 52, y: -10 };
   return { x: 74, y: -8 + Math.sin(cr.tailPhase * 0.8) * 5.5 };
 }
 
@@ -45,7 +46,11 @@ export class DiveRenderer {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.lightCanvas = document.createElement('canvas');
-    this.lctx = this.lightCanvas.getContext('2d');
+    this.lctx = this.lightCanvas.getContext('2d', { willReadFrequently: false });
+    this.bloomCanvas = document.createElement('canvas');
+    this.bloomCtx = this.bloomCanvas.getContext('2d');
+    this.cinematicFx = true;
+    this.palette = BIOME_PALETTES.sulfur_rift;
     this.sim = null;
     this.map = null;
     this.staticCanvas = null;
@@ -65,6 +70,7 @@ export class DiveRenderer {
   setSim(sim) {
     this.sim = sim;
     this.map = sim.map;
+    this.palette = BIOME_PALETTES[sim.map.palette] || BIOME_PALETTES.sulfur_rift;
     this.staticCanvas = buildStaticMap(sim.map);
     this.resize();
     this.snapCamera();
@@ -85,6 +91,12 @@ export class DiveRenderer {
     if (this.lightCanvas.width !== pw || this.lightCanvas.height !== ph) {
       this.lightCanvas.width = pw;
       this.lightCanvas.height = ph;
+    }
+    const bw = Math.max(1, Math.min(960, Math.floor(pw * 0.5)));
+    const bh = Math.max(1, Math.min(540, Math.floor(ph * 0.5)));
+    if (this.bloomCanvas.width !== bw || this.bloomCanvas.height !== bh) {
+      this.bloomCanvas.width = bw;
+      this.bloomCanvas.height = bh;
     }
     this.view = {
       cssW,
@@ -204,6 +216,7 @@ export class DiveRenderer {
     // ------------------------------------------------------------------ base world
     this._applyWorld(ctx);
     ctx.drawImage(this.staticCanvas, 0, 0);
+    this._drawCaustics(ctx, sim, t);
     this._drawBaseWorld(ctx, sim, t, mouse);
 
     // ------------------------------------------------------------------ lighting mask
@@ -220,11 +233,74 @@ export class DiveRenderer {
     this._applyWorld(ctx);
     this._drawCrisp(ctx, sim, t, mouse);
 
+    // ------------------------------------------------------------------ neon bloom post (half-res offscreen, capped)
+    this._applyBloom();
+
     // ------------------------------------------------------------------ screen-space grading, reticle, vignette
     ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
     ctx.globalCompositeOperation = 'source-over';
     this._drawPost(ctx, sim, t);
     this._drawReticle(ctx, sim, mouse);
+  }
+
+  _applyBloom() {
+    if (!this.cinematicFx) return;
+    const ctx = this.ctx;
+    const pw = this.canvas.width;
+    const ph = this.canvas.height;
+    const bw = this.bloomCanvas.width;
+    const bh = this.bloomCanvas.height;
+    const bctx = this.bloomCtx;
+    try {
+      bctx.setTransform(1, 0, 0, 1, 0, 0);
+      bctx.globalCompositeOperation = 'source-over';
+      bctx.globalAlpha = 1;
+      bctx.clearRect(0, 0, bw, bh);
+      bctx.filter = 'blur(5px) brightness(1.32) saturate(1.15)';
+      bctx.drawImage(this.canvas, 0, 0, pw, ph, 0, 0, bw, bh);
+      bctx.filter = 'none';
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.34;
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(this.bloomCanvas, 0, 0, pw, ph);
+      ctx.restore();
+    } catch {
+      /* Canvas filter is optional; bloom simply skips if unavailable. */
+      try {
+        bctx.filter = 'none';
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  _drawCaustics(ctx, sim, t) {
+    if (!this.cinematicFx) return;
+    const pal = this.palette;
+    const vw = this.view.viewW;
+    const vh = this.view.viewH;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 15; i++) {
+      const w = 90 + (i % 4) * 46;
+      const x = this.camX + (((hash01(i, 51) * vw + t * (7 + (i % 4) * 2.5)) % (vw + w + 120)) + (vw + w + 120)) % (vw + w + 120) - w - 60;
+      const y = this.camY + hash01(i, 52) * vh;
+      const breathe = 0.55 + 0.45 * Math.sin(t * 0.5 + i * 1.3);
+      ctx.strokeStyle = rgba(pal.light, 0.085 * breathe);
+      ctx.lineWidth = 1.6 + (i % 3) * 0.9;
+      ctx.beginPath();
+      ctx.ellipse(x, y, w, w * 0.36, 0.25 + Math.sin(t * 0.13 + i) * 0.2, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = rgba(pal.light, 0.05 * breathe);
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.ellipse(x + w * 0.18, y - w * 0.1, w * 0.55, w * 0.22, -0.1, 0.2, Math.PI * 1.5);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   // ================================================================ base world
@@ -279,6 +355,77 @@ export class DiveRenderer {
     }
     ctx.restore();
 
+    // Supply stations: raised buoy disc with beacon ring.
+    for (const st of sim.stations) {
+      if (!this._inView(st.x, st.y, 160)) continue;
+      const unused = !st.used;
+      const sp = 0.5 + 0.5 * Math.sin(t * 2.4 + st.x * 0.01);
+      ctx.save();
+      ctx.translate(st.x, st.y);
+      // floating shadow, extruded rim, raised deck
+      ctx.fillStyle = 'rgba(0,0,0,.45)';
+      ctx.beginPath(); ctx.ellipse(8, 12, 70, 64, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#071219';
+      ctx.beginPath(); ctx.arc(4, 7, 64, 0, TAU); ctx.fill();
+      const deck = ctx.createRadialGradient(-16, -18, 4, 0, 0, 64);
+      if (unused) { deck.addColorStop(0, '#24545a'); deck.addColorStop(0.6, '#102e38'); deck.addColorStop(1, '#081820'); }
+      else { deck.addColorStop(0, '#2b3338'); deck.addColorStop(0.6, '#171e23'); deck.addColorStop(1, '#0a0e12'); }
+      ctx.fillStyle = deck;
+      ctx.beginPath(); ctx.arc(0, 0, 64, 0, TAU); ctx.fill();
+      ctx.strokeStyle = unused ? `rgba(125,255,191,${0.45 + sp * 0.35})` : 'rgba(120,140,148,.28)';
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+      // rim highlight + bolts
+      ctx.strokeStyle = unused ? 'rgba(255,255,255,.22)' : 'rgba(255,255,255,.08)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(0, 0, 58, Math.PI * 0.86, Math.PI * 1.5); ctx.stroke();
+      ctx.fillStyle = unused ? 'rgba(190,235,225,.5)' : 'rgba(140,160,165,.3)';
+      for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU; ctx.beginPath(); ctx.arc(Math.cos(a) * 53, Math.sin(a) * 53, 2, 0, TAU); ctx.fill(); }
+      // rotator ring
+      ctx.save();
+      ctx.rotate(t * 0.35 * (unused ? 1 : 0.1));
+      ctx.strokeStyle = unused ? 'rgba(242,184,75,.7)' : 'rgba(120,140,148,.25)';
+      ctx.lineWidth = 4;
+      for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.arc(0, 0, 43, i * (TAU / 4), i * (TAU / 4) + 0.42); ctx.stroke(); }
+      ctx.restore();
+      // central buoy body
+      const buoy = ctx.createRadialGradient(-6, -7, 1, 0, 0, 24);
+      if (unused) { buoy.addColorStop(0, '#b9fff0'); buoy.addColorStop(0.4, '#2d8e8a'); buoy.addColorStop(1, '#0b2630'); }
+      else { buoy.addColorStop(0, '#6c7a80'); buoy.addColorStop(0.5, '#2e393f'); buoy.addColorStop(1, '#10161a'); }
+      ctx.fillStyle = 'rgba(0,0,0,.45)';
+      ctx.beginPath(); ctx.ellipse(7, 9, 22, 18, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = buoy;
+      ctx.strokeStyle = unused ? '#c9ffee' : 'rgba(130,150,158,.45)';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.arc(0, 0, 19, 0, TAU); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = unused ? '#082126' : '#0b1114';
+      ctx.lineWidth = 5;
+      ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(-8, 0); ctx.lineTo(8, 0); ctx.moveTo(0, -8); ctx.lineTo(0, 8); ctx.stroke();
+      ctx.fillStyle = unused ? `rgba(242,184,75,${0.55 + sp * 0.4})` : 'rgba(110,125,132,.35)';
+      ctx.beginPath(); ctx.arc(0, -27, 3.2, 0, TAU); ctx.fill();
+      ctx.restore();
+    }
+
+    // Active decoy beacons.
+    for (const d of sim.decoys) {
+      const pulse = 0.5 + 0.5 * Math.sin(t * 6);
+      ctx.save();
+      ctx.translate(d.x, d.y);
+      ctx.fillStyle = 'rgba(0,0,0,.45)';
+      ctx.beginPath(); ctx.ellipse(6, 8, 26, 18, 0, 0, TAU); ctx.fill();
+      const g = ctx.createRadialGradient(-4, -5, 1, 0, 0, 18);
+      g.addColorStop(0, '#f3e3ff'); g.addColorStop(0.45, '#9a6ee0'); g.addColorStop(1, '#2a1848');
+      ctx.fillStyle = g;
+      ctx.strokeStyle = rgba('#e6ccff', 0.7 + pulse * 0.3);
+      ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.arc(0, 0, 15, 0, TAU); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = 'rgba(20,12,34,.8)';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.moveTo(0, -11); ctx.lineTo(0, -3); ctx.moveTo(0, 3); ctx.lineTo(0, 8); ctx.arc(0, 7, 2, 0, TAU); ctx.stroke();
+      ctx.restore();
+    }
+
     // Loot on the seabed.
     for (const item of sim.items) {
       if (!item.known || item.salvaged) continue;
@@ -311,9 +458,12 @@ export class DiveRenderer {
       ctx.restore();
     }
 
-    // Anglerfish, then sub on top.
+    // Predators, hazards, then sub on top.
     for (const cr of sim.creatures) {
-      if (this._inView(cr.x, cr.y, 170)) this._drawCreature(ctx, cr, t);
+      if (!this._inView(cr.x, cr.y, 200)) continue;
+      if (cr.type === 'jelly') this._drawJelly(ctx, cr, t);
+      else if (cr.type === 'warden') this._drawWarden(ctx, cr, t);
+      else this._drawCreature(ctx, cr, t);
     }
     this._drawSub(ctx, sim, t);
   }
@@ -466,6 +616,234 @@ export class DiveRenderer {
     ctx.arc(lure.x, lure.y, 16, 0, TAU);
     ctx.fill();
 
+    ctx.restore();
+  }
+
+  _drawWarden(ctx, cr, t) {
+    const chase = cr.state === 'chase';
+    const suspicious = cr.state === 'suspicious';
+    const accent = chase ? '#ff6f59' : suspicious ? '#ffd27a' : '#8fe9ff';
+    const wob = Math.sin(cr.tailPhase * 0.9);
+    const open = chase ? 1 : suspicious ? 0.55 : 0.25;
+
+    // Large floating shadow.
+    ctx.save();
+    ctx.translate(cr.x + 16, cr.y + 20);
+    ctx.rotate(cr.angle);
+    ctx.fillStyle = 'rgba(0,0,0,.46)';
+    ctx.beginPath();
+    ctx.ellipse(-4, 2, 84, 48, 0, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(cr.x, cr.y);
+    ctx.rotate(cr.angle);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    // Six armored legs.
+    for (const sy of [-1, 1]) {
+      for (let i = 0; i < 3; i++) {
+        const bx = -38 + i * 28;
+        const sway = Math.sin(t * (chase ? 9 : 4) + i * 1.3 + sy) * (chase ? 6 : 3);
+        ctx.strokeStyle = '#0a1a23';
+        ctx.lineWidth = 8.5;
+        ctx.beginPath();
+        ctx.moveTo(bx, sy * 26);
+        ctx.quadraticCurveTo(bx - 8 + sway, sy * 50, bx - 24 - sway, sy * 68);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(96,150,170,.55)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(bx, sy * 27);
+        ctx.quadraticCurveTo(bx - 8 + sway, sy * 50, bx - 22 - sway, sy * 65);
+        ctx.stroke();
+      }
+    }
+
+    // Massive front claws.
+    for (const sy of [-1, 1]) {
+      const clawY = sy * (40 + open * 8);
+      // arm
+      ctx.strokeStyle = '#0b1d27';
+      ctx.lineWidth = 15;
+      ctx.beginPath();
+      ctx.moveTo(34, sy * 28);
+      ctx.quadraticCurveTo(56, sy * 46, 66, clawY);
+      ctx.stroke();
+      ctx.strokeStyle = '#3d6376';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(35, sy * 29);
+      ctx.quadraticCurveTo(56, sy * 46, 66, clawY);
+      ctx.stroke();
+      // pincers
+      const gap = 5 + open * 9;
+      ctx.fillStyle = '#234454';
+      ctx.strokeStyle = rgba(accent, 0.55);
+      ctx.lineWidth = 1.8;
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(62, clawY);
+        ctx.quadraticCurveTo(80, clawY + side * (gap + 10), 94, clawY + side * (gap + 2) - wob * 2);
+        ctx.quadraticCurveTo(84, clawY + side * (gap - 1), 74, clawY + side * 3);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
+    // Segmented carapace.
+    const shell = ctx.createRadialGradient(-20, -20, 4, 0, 0, 76);
+    shell.addColorStop(0, '#598397');
+    shell.addColorStop(0.42, '#28495b');
+    shell.addColorStop(1, '#081721');
+    ctx.fillStyle = shell;
+    ctx.strokeStyle = rgba(accent, 0.52);
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 65, 47, 0, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+    // Inner highlight band.
+    ctx.strokeStyle = 'rgba(210,245,255,.3)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(-4, -4, 52, 35, 0, Math.PI * 1.05, Math.PI * 1.72);
+    ctx.stroke();
+    // Carapace plates.
+    ctx.strokeStyle = 'rgba(4,14,22,.55)';
+    ctx.lineWidth = 2.4;
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath();
+      ctx.ellipse(-22 + i * 20, 0, 21, 43 - i * 2, 0, -1.15, 1.15);
+      ctx.stroke();
+    }
+    // Amber mineral veins glowing along the shell.
+    ctx.strokeStyle = rgba('#f2b84b', 0.42 + 0.18 * Math.sin(t * 3.4));
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-42, -14); ctx.lineTo(-24, -5); ctx.lineTo(-30, 12); ctx.lineTo(-8, 18);
+    ctx.moveTo(8, -24); ctx.lineTo(14, -8); ctx.lineTo(2, 4);
+    ctx.stroke();
+    // Head plate.
+    ctx.fillStyle = '#1b394a';
+    ctx.strokeStyle = rgba(accent, 0.6);
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(44, -24);
+    ctx.quadraticCurveTo(68, 0, 44, 24);
+    ctx.quadraticCurveTo(54, 0, 44, -24);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Glowing eyes.
+    for (const sy of [-1, 1]) {
+      ctx.save();
+      ctx.shadowColor = accent;
+      ctx.shadowBlur = chase ? 20 : 12;
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.ellipse(35, sy * 15, 5, 3.4, sy * 0.25, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+      ctx.fillStyle = '#fff4e0';
+      ctx.beginPath();
+      ctx.arc(36.5, sy * 15, 1.4, 0, TAU);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  _drawJelly(ctx, j, t) {
+    const charging = j.state === 'charging';
+    const discharging = j.state === 'cooldown' && j.dischargeTimer > 0;
+    const accent = charging ? '#ffd27a' : discharging ? '#f2ffff' : '#a9c8ff';
+    const bob = Math.sin(t * 1.6 + j.phase) * 3.5;
+    const charge = charging ? clamp(j.detection || 0, 0, 1) : 0;
+
+    // Floating shadow.
+    ctx.save();
+    ctx.translate(j.x + 9, j.y + 12);
+    ctx.fillStyle = 'rgba(0,0,0,.34)';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 25, 17, 0, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(j.x, j.y + bob);
+    ctx.lineCap = 'round';
+    // Tentacles trailing below the bell.
+    for (let i = 0; i < 6; i++) {
+      const ox = -15 + i * 6;
+      const sway = Math.sin(t * 2.2 + i * 1.4 + j.phase) * 7;
+      ctx.strokeStyle = rgba(accent, 0.42 + charge * 0.25);
+      ctx.lineWidth = 2.1;
+      ctx.beginPath();
+      ctx.moveTo(ox, 7);
+      ctx.bezierCurveTo(ox - 5, 20, ox + sway, 32, ox + sway * 0.6, 44 + (i % 2) * 5);
+      ctx.stroke();
+    }
+    // Translucent bell.
+    const bell = ctx.createRadialGradient(-7, -10, 2, 0, 0, 32);
+    bell.addColorStop(0, 'rgba(255,255,255,.96)');
+    bell.addColorStop(0.28, accent);
+    bell.addColorStop(0.62, charging ? 'rgba(150,86,34,.85)' : 'rgba(42,64,150,.86)');
+    bell.addColorStop(1, 'rgba(8,18,42,.92)');
+    ctx.fillStyle = bell;
+    ctx.strokeStyle = rgba(accent, 0.8);
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(0, -3, 24, 19, 0, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+    // Bell ribs + highlight.
+    ctx.strokeStyle = 'rgba(255,255,255,.28)';
+    ctx.lineWidth = 1.4;
+    for (let i = -2; i <= 2; i++) {
+      ctx.beginPath();
+      ctx.moveTo(i * 6, -19);
+      ctx.quadraticCurveTo(i * 12, -2, i * 7, 14);
+      ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(255,255,255,.65)';
+    ctx.beginPath();
+    ctx.ellipse(-9, -10, 5.5, 3, -0.5, 0, TAU);
+    ctx.fill();
+    // Inner nucleus pulsing.
+    const core = 5.5 + charge * 5 + (charging ? Math.sin(t * 20) * 1.6 : 0);
+    ctx.fillStyle = rgba(accent, 0.9);
+    ctx.save();
+    ctx.shadowColor = accent;
+    ctx.shadowBlur = 16;
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(2, core), 0, TAU);
+    ctx.fill();
+    ctx.restore();
+    // Charging electric arcs.
+    if (charging) {
+      ctx.strokeStyle = rgba('#ffe39a', 0.65 + 0.3 * Math.sin(t * 32));
+      ctx.lineWidth = 1.8;
+      for (let i = 0; i < 5; i++) {
+        const a = t * 2 + i * 1.26 + j.phase;
+        const r1 = 25 + charge * 8;
+        const r2 = r1 + 9 + charge * 14;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * r1, Math.sin(a) * r1 * 0.8);
+        ctx.lineTo(Math.cos(a + 0.16) * ((r1 + r2) / 2), Math.sin(a + 0.16) * ((r1 + r2) / 2) * 0.8);
+        ctx.lineTo(Math.cos(a - 0.08) * r2, Math.sin(a - 0.08) * r2 * 0.8);
+        ctx.stroke();
+      }
+    }
+    if (discharging) {
+      ctx.strokeStyle = `rgba(232,255,255,${0.5 + 0.4 * Math.sin(t * 40)})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 38, 0, TAU);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -831,14 +1209,28 @@ export class DiveRenderer {
       cutRadial(px, py, r, 0.58 * k);
     }
 
-    // Anglerfish lure and body silhouette.
+    // Predator lures, jelly bioluminescence and body silhouettes.
     for (const cr of sim.creatures) {
-      if (!this._inView(cr.x, cr.y, 180)) continue;
+      if (!this._inView(cr.x, cr.y, 200)) continue;
+      if (cr.type === 'jelly') {
+        const charge = cr.state === 'charging' ? clamp(cr.detection || 0, 0, 1) : 0;
+        cutRadial(cr.x, cr.y, 58 + charge * 46, 0.7 + charge * 0.2);
+        continue;
+      }
       const lure = creatureLureWorld(cr);
       const chase = cr.state === 'chase';
       const pulse = 4 * Math.sin(t * 4.2);
-      cutRadial(lure.x, lure.y, (chase ? 108 : 82) + pulse, 0.82);
-      cutRadial(cr.x, cr.y, chase ? 104 : 72, chase ? 0.42 : 0.3);
+      cutRadial(lure.x, lure.y, (chase ? 116 : 86) + pulse, 0.82);
+      cutRadial(cr.x, cr.y, chase ? 112 : 78, chase ? 0.46 : 0.32);
+    }
+
+    // Supply stations (unused ones glow, spent ones stay dim) and decoy beacons.
+    for (const st of sim.stations) {
+      if (!this._inView(st.x, st.y, 180)) continue;
+      cutRadial(st.x, st.y, st.used ? 70 : 126, st.used ? 0.42 : 0.86);
+    }
+    for (const d of sim.decoys) {
+      cutRadial(d.x, d.y, 96, 0.84);
     }
 
     // Thermal vents give the danger zone a faint red presence.
@@ -869,6 +1261,49 @@ export class DiveRenderer {
       ctx.arc(x, y, Math.max(1, r), 0, TAU);
       ctx.fill();
     };
+
+    // Volumetric light shafts descending from the surface, plus dust motes in the beams.
+    if (this.cinematicFx) {
+      const vw = this.view.viewW;
+      const vh = this.view.viewH;
+      const pal = this.palette;
+      const shaftDefs = [
+        [0.16, 0.12, 0.085, 0.9],
+        [0.43, 0.36, 0.07, 0.7],
+        [0.71, 0.6, 0.06, 0.85],
+        [0.9, 0.82, 0.05, 0.6]
+      ];
+      for (let i = 0; i < shaftDefs.length; i++) {
+        const [fx, bx, wf, strength] = shaftDefs[i];
+        const sway = Math.sin(t * 0.085 + i * 1.7) * vw * 0.035;
+        const topX = this.camX + vw * fx + sway;
+        const baseX = this.camX + vw * bx - vw * 0.05;
+        const w = vw * wf;
+        const y0 = this.camY - 30;
+        const y1 = this.camY + vh + 30;
+        const g = ctx.createLinearGradient(topX, y0, baseX, y1);
+        g.addColorStop(0, rgba(pal.light, 0.15 * strength));
+        g.addColorStop(0.45, rgba(pal.light, 0.055 * strength));
+        g.addColorStop(1, rgba(pal.light, 0));
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(topX - w * 0.55, y0);
+        ctx.lineTo(topX + w * 0.55, y0);
+        ctx.lineTo(baseX + w * 1.85, y1);
+        ctx.lineTo(baseX - w * 0.75, y1);
+        ctx.closePath();
+        ctx.fill();
+      }
+      // Dust motes drifting inside the lit water column.
+      for (let i = 0; i < 28; i++) {
+        const fx = 0.08 + hash01(i, 71) * 0.86;
+        const fy = (hash01(i, 72) + t * (0.012 + (i % 4) * 0.004)) % 1;
+        const px = this.camX + vw * fx + Math.sin(t * 0.3 + i) * 18;
+        const py = this.camY + vh * fy;
+        const tw = 0.25 + 0.5 * (0.5 + 0.5 * Math.sin(t * (0.6 + (i % 3) * 0.3) + i));
+        radialGlow(px, py, 2.4 + (i % 3), pal.light, tw * 0.22);
+      }
+    }
 
     // Vent glow.
     for (const vent of map.vents) {
@@ -1005,23 +1440,55 @@ export class DiveRenderer {
       radialGlow(s.x, s.y, 120, '#9fffd9', 0.35);
     }
 
-    // Anglerfish lure, eyes and state aura.
+    // Supply station beacons & decoy pings.
+    for (const st of sim.stations) {
+      if (!this._inView(st.x, st.y, 170) || st.used) continue;
+      const pulse = 0.5 + 0.5 * Math.sin(t * 2.8 + st.x * 0.01);
+      radialGlow(st.x, st.y, 124 + pulse * 14, '#8fffe0', 0.13 + pulse * 0.05);
+      radialGlow(st.x, st.y, 34, '#ffe6a0', 0.42 + pulse * 0.18);
+      ctx.save();
+      ctx.translate(st.x, st.y);
+      ctx.strokeStyle = rgba('#f2b84b', 0.38 + pulse * 0.3);
+      ctx.lineWidth = 2.4;
+      ctx.setLineDash([14, 10]);
+      ctx.lineDashOffset = -t * 22;
+      ctx.beginPath();
+      ctx.arc(0, 0, st.r - 4, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
+    }
+    for (const d of sim.decoys) {
+      const exist = 0.75 + 0.25 * Math.sin(t * 10);
+      radialGlow(d.x, d.y, 88, '#c79bff', 0.46 * exist);
+      const cycle = (t * 1.1) % 1;
+      ctx.strokeStyle = rgba('#e6ccff', (1 - cycle) * 0.6);
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, 18 + cycle * 64, 0, TAU);
+      ctx.stroke();
+    }
+
+    // Predator lures, eyes and state aura (warden / anglerfish).
     for (const cr of sim.creatures) {
-      if (!this._inView(cr.x, cr.y, 190)) continue;
+      if (cr.type === 'jelly') continue;
+      if (!this._inView(cr.x, cr.y, 200)) continue;
       const lure = creatureLureWorld(cr);
+      const warden = cr.type === 'warden';
       const chase = cr.state === 'chase';
       const suspicious = cr.state === 'suspicious';
-      const accent = chase ? '#ff6f59' : suspicious ? '#ffd27a' : '#7fffe0';
+      const accent = chase ? '#ff6f59' : suspicious ? '#ffd27a' : warden ? '#8fe9ff' : '#7fffe0';
       const bob = 0.82 + 0.18 * Math.sin(t * (chase ? 9 : 3.8));
-      radialGlow(lure.x, lure.y, chase ? 92 : 68, accent, (chase ? 0.55 : 0.42) * bob);
-      radialGlow(lure.x, lure.y, 18, '#ffffff', 0.65 * bob);
+      radialGlow(lure.x, lure.y, chase ? 96 : 72, accent, (chase ? 0.55 : 0.42) * bob);
+      radialGlow(lure.x, lure.y, 18, '#ffffff', 0.55 * bob);
 
       const c = Math.cos(cr.angle);
       const sn = Math.sin(cr.angle);
       for (const sy of [-1, 1]) {
-        const exx = cr.x + 27 * c - sy * 15 * sn;
-        const eyy = cr.y + 27 * sn + sy * 15 * c;
-        radialGlow(exx, eyy, 20, accent, chase ? 0.55 : 0.36);
+        const lx = warden ? 35 : 27;
+        const ly = warden ? 15 : 15;
+        const exx = cr.x + lx * c - sy * ly * sn;
+        const eyy = cr.y + lx * sn + sy * ly * c;
+        radialGlow(exx, eyy, warden ? 22 : 20, accent, chase ? 0.55 : 0.36);
       }
 
       if (chase || suspicious) {
@@ -1038,9 +1505,32 @@ export class DiveRenderer {
           ctx.lineDashOffset = t * 30;
         }
         ctx.beginPath();
-        ctx.arc(0, 0, chase ? 92 : 80, 0, TAU);
+        ctx.arc(0, 0, chase ? (warden ? 104 : 92) : (warden ? 92 : 80), 0, TAU);
         ctx.stroke();
         ctx.restore();
+      }
+    }
+
+    // Electric jellies: glowing bell, pulsing nucleus and charge/discharge arcs.
+    for (const cr of sim.creatures) {
+      if (cr.type !== 'jelly' || !this._inView(cr.x, cr.y, 150)) continue;
+      const charging = cr.state === 'charging';
+      const discharging = cr.state === 'cooldown' && cr.dischargeTimer > 0;
+      const charge = charging ? clamp(cr.detection || 0, 0, 1) : 0;
+      const accent = charging ? '#ffd27a' : discharging ? '#e8ffff' : '#9fc0ff';
+      const pulse = 0.78 + 0.22 * Math.sin(t * 4 + cr.phase);
+      radialGlow(cr.x, cr.y, 52 + charge * 48, accent, (0.3 + charge * 0.35) * pulse);
+      radialGlow(cr.x, cr.y, 20 + charge * 18, '#ffffff', 0.5 + charge * 0.3);
+      if (charging) {
+        radialGlow(cr.x, cr.y, 100, '#ffd27a', 0.14 * charge);
+        ctx.strokeStyle = rgba('#ffe39a', 0.35 + 0.25 * Math.sin(t * 26));
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(cr.x, cr.y, 100, 0, TAU);
+        ctx.stroke();
+      }
+      if (discharging) {
+        radialGlow(cr.x, cr.y, 132, '#c8fbff', 0.34);
       }
     }
 
@@ -1155,7 +1645,7 @@ export class DiveRenderer {
         py = sim.creatures[0].y;
       }
       if (!this._inView(px, py, 170)) continue;
-      const size = ping.kind === 'wreck' ? 82 : ping.kind === 'ruin' ? 128 : ping.kind === 'danger' ? 154 : 60;
+      const size = ping.kind === 'wreck' ? 82 : ping.kind === 'ruin' ? 128 : ping.kind === 'danger' ? 154 : ping.kind === 'supply' ? 70 : 60;
       const half = size * (1 + 0.03 * Math.sin(t * 5 + px * 0.01));
       const arm = 15;
       ctx.save();
@@ -1253,16 +1743,29 @@ export class DiveRenderer {
       this._drawPill(ctx, ex.x, ex.y - ex.r - 26, `▾ ${label}`, color, 11, true);
     }
 
-    // ---- Creature state icon.
+    // ---- Supply station labels.
+    if (sim.status === 'diving') {
+      for (const st of sim.stations) {
+        if (!this._inView(st.x, st.y, 18)) continue;
+        const label = st.used ? `✕ ${tr('ping.supply')}` : `▾ ${tr('ping.supply')} · G`;
+        this._drawPill(ctx, st.x, st.y - 92, label, st.used ? '#7f959c' : '#ffe0a0', 11, true);
+      }
+    }
+
+    // ---- Creature state icons.
     for (const cr of sim.creatures) {
       if (!this._inView(cr.x, cr.y, 120)) continue;
       let icon = null;
       let col = '#D6EAF0';
-      if (cr.state === 'chase') { icon = '!'; col = '#ff725f'; }
+      if (cr.type === 'jelly') {
+        if (cr.state !== 'charging') continue;
+        icon = '!';
+        col = '#ffd27a';
+      } else if (cr.state === 'chase') { icon = '!'; col = '#ff725f'; }
       else if (cr.state === 'suspicious') { icon = '?'; col = '#ffd27a'; }
       else if (cr.state === 'search') { icon = '…'; col = '#c6d7db'; }
       if (!icon) continue;
-      const y = cr.y - 76 - Math.sin(t * 5) * 3;
+      const y = cr.y - (cr.type === 'jelly' ? 54 : 80) - Math.sin(t * 5) * 3;
       ctx.save();
       ctx.translate(cr.x, y);
       ctx.fillStyle = 'rgba(4,14,20,.86)';
@@ -1272,7 +1775,7 @@ export class DiveRenderer {
       ctx.arc(0, 0, 17, 0, TAU);
       ctx.fill();
       ctx.stroke();
-      if (cr.state === 'chase' || cr.state === 'suspicious') {
+      if (cr.state === 'chase' || cr.state === 'suspicious' || (cr.type === 'jelly' && cr.state === 'charging')) {
         ctx.strokeStyle = rgba(col, 0.35 + 0.25 * Math.sin(t * 10));
         ctx.lineWidth = 2;
         ctx.beginPath();
