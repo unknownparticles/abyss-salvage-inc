@@ -11,6 +11,261 @@
   </head>
   <body>
     <div id="app" data-screen="boot">
+      <canvas id="menu-canvas" class="menu-canvas" aria-hidden="true"></canvas>
+      <div class="fx-scanlines" aria-hidden="true"></div>
+
+      <!-- ============================================================ MAIN MENU -->
+      <section id="screen-menu" class="screen menu-screen" aria-label="主菜单">
+        <header class="menu-top">
+          <div class="menu-top-left"><span class="status-dot"></span><span data-i18n="menu.topbar"></span></div>
+          <div class="menu-top-right"><span class="top-chip" data-i18n="menu.sectorTag"></span><span id="menu-clock">--:--:--</span></div>
+        </header>
+
+        <div class="menu-brand">
+          <div class="eyebrow"><span class="eyebrow-line"></span><span data-i18n="menu.eyebrow"></span></div>
+          <h1 class="title-en">ABYSS<br /><span>SALVAGE INC.</span></h1>
+          <div class="title-cn"><span class="cn-rule"></span><span data-i18n="menu.cnTitle"></span></div>
+          <p class="tagline" data-i18n="brand.tagline"></p>
+          <p class="blurb" data-i18n="brand.blurb"></p>
+          <div class="brand-stamp">
+            <span class="stamp-box">LICENSED SALVAGE CREW</span>
+            <span class="stamp-meta">N 31°14′ · E 122°48′ · DEPTH −312M</span>
+          </div>
+        </div>
+
+        <div class="dock-caption">
+          <div class="dock-caption-line"><span class="pulse-dot"></span><span data-i18n="menu.dockLine"></span></div>
+          <div class="dock-caption-sub" data-i18n="menu.dockSub"></div>
+        </div>
+
+        <div class="ship-plate" aria-hidden="true">
+          <span class="ship-plate-line"></span>
+          <strong data-i18n="menu.shipCaption"></strong>
+          <small data-i18n="menu.shipCaptionSub"></small>
+        </div>
+
+        <aside class="company-panel console-panel">
+          <div class="panel-head">
+            <div>
+              <span class="panel-kicker" data-i18n="menu.assetsSub"></span>
+              <h2 data-i18n="menu.assets"></h2>
+            </div>
+            <span class="ledger-tag">LEDGER 01</span>
+          </div>
+
+          <div class="ledger-main">
+            <div class="ledger-main-label">
+              <span data-i18n="menu.cash"></span>
+              <small data-i18n="menu.debtGoal"></small>
+            </div>
+            <strong id="menu-cash" class="num">¥1,000</strong>
+          </div>
+
+          <div class="ledger-debt">
+            <div class="ledger-between">
+              <span data-i18n="menu.debt"></span>
+              <strong id="menu-debt-label" class="num">¥5,000</strong>
+            </div>
+            <div class="bar debt-bar"><i id="menu-debt-bar"></i></div>
+            <small id="menu-debt-note"></small>
+          </div>
+
+          <div class="ledger-grid">
+            <div><span data-i18n="menu.runs"></span><strong id="menu-runs" class="num">0</strong></div>
+            <div><span data-i18n="menu.best"></span><strong id="menu-best" class="num">¥0</strong></div>
+            <div><span data-i18n="menu.discovered"></span><strong id="menu-discovered" class="num">0/10</strong></div>
+          </div>
+
+          <div class="ledger-row-2">
+            <div>
+              <span class="mini-label" data-i18n="menu.sector"></span>
+              <strong data-i18n="menu.sectorName"></strong>
+              <small data-i18n="menu.sectorNote"></small>
+            </div>
+            <div>
+              <span class="mini-label" data-i18n="menu.ship"></span>
+              <strong data-i18n="menu.shipName"></strong>
+              <small id="menu-upgrades-summary"></small>
+            </div>
+          </div>
+        </aside>
+
+        <footer class="menu-footer">
+          <button id="btn-start" class="btn btn-primary btn-start" type="button">
+            <span class="btn-start-icon" data-icon="play"></span>
+            <span class="btn-start-copy">
+              <span class="btn-start-title" id="btn-start-title">开始打捞</span>
+              <span class="btn-start-sub" id="btn-start-sub">START DIVE</span>
+            </span>
+            <span class="btn-start-arrow" aria-hidden="true">→</span>
+          </button>
+          <nav class="menu-nav" aria-label="终端导航">
+            <button id="btn-upgrades" class="nav-btn" type="button">
+              <span class="nav-ico" data-icon="upgrade"></span>
+              <span class="nav-copy"><strong data-i18n="menu.upgrades"></strong><small data-i18n="menu.upgradesSub"></small></span>
+            </button>
+            <button id="btn-compendium" class="nav-btn" type="button">
+              <span class="nav-ico" data-icon="archive"></span>
+              <span class="nav-copy"><strong data-i18n="menu.compendium"></strong><small data-i18n="menu.compendiumSub"></small></span>
+            </button>
+            <button id="btn-settings" class="nav-btn" type="button">
+              <span class="nav-ico" data-icon="settings"></span>
+              <span class="nav-copy"><strong data-i18n="menu.settings"></strong><small data-i18n="menu.settingsSub"></small></span>
+            </button>
+            <button id="btn-help" class="nav-btn" type="button">
+              <span class="nav-ico" data-icon="help"></span>
+              <span class="nav-copy"><strong data-i18n="menu.help"></strong><small data-i18n="menu.helpSub"></small></span>
+            </button>
+          </nav>
+        </footer>
+        <div class="menu-footnote" data-i18n="menu.footerNote"></div>
+      </section>
+
+      <!-- ============================================================ DIVE -->
+      <section id="screen-dive" class="screen dive-screen" aria-label="下潜作业">
+        <canvas id="dive-canvas" class="dive-canvas" aria-label="深海作业区"></canvas>
+        <div class="fx-scanlines dive-scanlines" aria-hidden="true"></div>
+
+        <div id="dive-ui" class="dive-ui">
+          <header class="hud-top">
+            <div class="hud-vitals console-mini" id="hud-vitals">
+              <div class="vital" id="vital-o2">
+                <span class="vital-icon" data-icon="oxygen"></span>
+                <div class="vital-body">
+                  <div class="vital-head"><span data-i18n="hud.oxygen"></span><strong id="hud-o2-val" class="num" data-testid="hud-o2">240s</strong></div>
+                  <div class="bar bar-o2"><i id="hud-o2-bar"></i></div>
+                </div>
+              </div>
+              <div class="vital" id="vital-hull">
+                <span class="vital-icon" data-icon="hull"></span>
+                <div class="vital-body">
+                  <div class="vital-head"><span data-i18n="hud.hull"></span><strong id="hud-hull-val" class="num" data-testid="hud-hull">100</strong></div>
+                  <div class="bar bar-hull"><i id="hud-hull-bar"></i></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="hud-nav console-mini">
+              <div class="nav-compass"><span class="nav-arrow" id="hud-nav-arrow">↑</span><span class="nav-compass-ring"></span></div>
+              <div class="nav-text">
+                <span class="nav-zone" id="hud-zone">安全锚区</span>
+                <strong><span data-i18n="hud.extract"></span> <b id="hud-extract-dist" class="num" data-testid="hud-extract-dist">0</b> m</strong>
+              </div>
+              <div class="nav-time"><span data-i18n="hud.time"></span><b id="hud-time" class="num">00:00</b></div>
+            </div>
+
+            <div class="hud-cargo console-mini">
+              <div class="cargo-head">
+                <div><span data-i18n="hud.onboard"></span><strong id="hud-cargo-value" class="num" data-testid="hud-cargo-value">¥0</strong></div>
+                <div class="cargo-cap"><strong id="hud-cargo-used" class="num" data-testid="hud-cargo-used">0 / 8</strong><small data-i18n="hud.cargo"></small></div>
+              </div>
+              <div id="hud-cargo-slots" class="cargo-slots" data-testid="hud-cargo-slots"></div>
+            </div>
+          </header>
+
+          <div id="hud-alert" class="hud-alert" role="status" aria-live="polite">
+            <span class="alert-mark" data-icon="warn"></span>
+            <div><strong id="hud-alert-title"></strong><span id="hud-alert-sub"></span></div>
+          </div>
+
+          <aside id="tutorial-panel" class="tutorial-panel console-panel hidden" aria-live="polite"></aside>
+
+          <div id="hud-prompt" class="hud-prompt">
+            <span class="prompt-key" id="hud-prompt-key">WASD</span>
+            <span id="hud-prompt-text" data-testid="hud-prompt-text">—</span>
+          </div>
+
+          <div id="hud-actions" class="hud-actions">
+            <button id="act-salvage" class="act act-salvage" type="button" aria-label="打捞">
+              <span class="act-icon" data-icon="arm"></span>
+              <span class="act-label" data-i18n="hud.salvage">打捞</span>
+              <span class="act-key" data-i18n="hud.keyLeftClick">左键</span>
+              <span class="act-cd" id="cd-salvage"></span>
+            </button>
+            <button id="act-sonar" class="act" type="button" aria-label="声呐">
+              <span class="act-icon" data-icon="sonar"></span>
+              <span class="act-label" data-i18n="hud.sonar">声呐</span>
+              <span class="act-key">E</span>
+              <span class="act-cd" id="cd-sonar"></span>
+            </button>
+            <button id="act-boost" class="act" type="button" aria-label="推进器">
+              <span class="act-icon" data-icon="boost"></span>
+              <span class="act-label" data-i18n="hud.boost">推进</span>
+              <span class="act-key">SPACE</span>
+              <span class="act-cd" id="cd-boost"></span>
+            </button>
+            <button id="act-light" class="act" type="button" aria-label="探照灯">
+              <span class="act-icon" data-icon="light"></span>
+              <span class="act-label" data-i18n="hud.light">探照灯</span>
+              <span class="act-key" id="act-light-state">ON</span>
+            </button>
+            <button id="act-return" class="act act-return" type="button" aria-label="返航">
+              <span class="act-icon" data-icon="extract"></span>
+              <span class="act-label" id="act-return-label" data-i18n="hud.return">返航</span>
+              <span class="act-key">R</span>
+            </button>
+          </div>
+
+          <div id="joystick" class="joystick" aria-label="虚拟摇杆">
+            <div class="joy-ring"></div>
+            <div class="joy-knob" id="joy-knob"><span data-icon="joystick"></span></div>
+            <span class="joy-label">DRIVE</span>
+          </div>
+
+          <div id="extract-progress" class="extract-progress hidden">
+            <span class="ep-label" data-i18n="hud.extracting"></span>
+            <div class="bar"><i id="extract-progress-bar"></i></div>
+          </div>
+
+          <div id="rotate-hint" class="rotate-hint"><span data-icon="rotate"></span><span data-i18n="hud.rotateHint"></span></div>
+
+          <div id="dive-intro" class="dive-intro" aria-hidden="true">
+            <div class="intro-kicker" id="intro-kicker">DIVE OPERATION #1</div>
+            <div class="intro-title" id="intro-title">引导航线 · 硫磺裂谷 01</div>
+            <div class="intro-rule"><i></i></div>
+            <div class="intro-objective" id="intro-objective"></div>
+            <div class="intro-boot" id="intro-boot"></div>
+          </div>
+        </div>
+
+        <!-- Pause overlay -->
+        <div id="pause-overlay" class="overlay hidden" role="dialog" aria-modal="true">
+          <div class="pause-card console-panel">
+            <div class="panel-kicker" data-i18n="pause.sub"></div>
+            <h2 class="overlay-title" data-i18n="pause.title"></h2>
+            <p class="overlay-note" data-i18n="pause.note"></p>
+            <div class="pause-stats">
+              <div><span data-i18n="hud.time"></span><strong id="pause-time" class="num">00:00</strong></div>
+              <div><span data-i18n="hud.onboard"></span><strong id="pause-value" class="num">¥0</strong></div>
+              <div><span data-i18n="hud.cargo"></span><strong id="pause-cargo" class="num">0 / 8</strong></div>
+            </div>
+            <div class="pause-actions">
+              <button id="btn-resume" class="btn btn-primary btn-wide" type="button"><span data-icon="play"></span><span data-i18n="pause.resume"></span></button>
+              <button id="btn-restart-dive" class="btn btn-wide" type="button"><span data-icon="rotate"></span><span data-i18n="pause.restart"></span></button>
+              <div class="pause-row">
+                <button id="btn-pause-settings" class="btn" type="button"><span data-icon="settings"></span><span data-i18n="pause.settings"></span></button>
+                <button id="btn-abandon" class="btn btn-danger-ghost" type="button"><span data-icon="close"></span><span id="btn-abandon-label" data-i18n="pause.abandon"></span></button>
+              </div>
+            </div>
+            <p class="pause-controls" data-i18n="pause.controls"></p>
+            <p class="pause-controls touch-only-text" data-i18n="pause.touchHint"></p>
+          </div>
+        </div>
+
+        <!-- Result overlay -->
+        <div id="result-overlay" class="overlay result-overlay hidden" role="dialog" aria-modal="true"></div>
+      </section>
+
+      <!-- ============================================================ MODAL -->
+      <div id="modal" class="modal-backdrop hidden" role="presentation">
+        <div class="modal" role="dialog" aria-modal="true" aria-label="面板">
+          <div id="modal-content"></div>
+        </div>
+      </div>
+
+      <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+
+      <!-- ============================================================ BOOT -->
       <div id="boot-screen" class="boot-screen">
         <div class="boot-mark">A/S/I</div>
         <p class="boot-company">ABYSS SALVAGE INC.</p>
