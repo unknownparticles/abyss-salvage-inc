@@ -178,6 +178,25 @@ const SEEDED_SAVE = {
   settings: { language: 'zh', sfx: true, music: true, screenShake: true }
 };
 
+const EXPANSION_SAVE = {
+  cash: 2000,
+  debt: 5000,
+  upgrades: { oxygen: 0, sonar: 1, arm: 0 },
+  selectedBiome: 'sulfur_rift',
+  tools: { oxygen_canister: 0, repair_kit: 0, decoy_beacon: 0 },
+  discoveredItems: ['scrap_metal'],
+  discoveryCounts: { scrap_metal: 1 },
+  runsCompleted: 1,
+  runsExtracted: 1,
+  runsFailed: 0,
+  firstRunDone: true,
+  bestHaul: 120,
+  lifetimeEarnings: 120,
+  legendaryPity: 0,
+  stats: { totalPlaySeconds: 10, totalDistance: 100, totalSalvaged: 1, totalSonarUses: 1, totalDamageTaken: 0, totalToolsUsed: 0, totalSuppliesUsed: 0 },
+  settings: { language: 'zh', sfx: true, music: true, screenShake: true, cinematicFx: true }
+};
+
 try {
   // ======================================================================= desktop main
   await suite('Desktop 1280×720 — menu, panels, guided dive, settlement, upgrade, persistence', async () => {
@@ -193,6 +212,8 @@ try {
       assert.equal(await txt(page, '#menu-runs'), '0');
       assert.equal(await txt(page, '#btn-start-title'), '开始打捞');
       assert.ok((await txt(page, '#btn-start-sub')).includes('引导航线'));
+      assert.equal(await page.locator('.biome-chip').count(), 3);
+      assert.equal(await page.locator('.biome-chip:disabled').count(), 2, 'only Sulfur Rift is unlocked before the first dive');
       await page.waitForTimeout(250);
       await shot(page, '01-menu.png');
       // The menu canvas should be rendering actual pixels, not just a blank canvas.
@@ -230,9 +251,9 @@ try {
 
       await page.click('#btn-settings');
       await page.waitForSelector('#modal:not(.hidden)');
-      assert.equal(await page.locator('.switch').count(), 3);
+      assert.equal(await page.locator('.switch').count(), 4);
       const labels = await page.locator('.setting-info strong').allTextContents();
-      assert.deepEqual(labels, ['语言 / Language', '音效', '环境配乐', '镜头震动']);
+      assert.deepEqual(labels, ['语言 / Language', '音效', '环境配乐', '镜头震动', '电影化特效']);
       await page.click('[data-testid=toggle-music]');
       await page.waitForTimeout(220);
       assert.deepEqual(await page.evaluate(() => ({ m: window.__ABYSS__.save.settings.music, engine: window.__ABYSS__.app.audio.musicOn })), { m: false, engine: false });
@@ -494,6 +515,7 @@ try {
       assert.equal(await txt(page, '#menu-cash'), '¥1,080');
       assert.equal(await txt(page, '#btn-start-title'), '再次下潜');
       assert.ok((await txt(page, '#btn-start-sub')).includes('随机航线'));
+      assert.equal(await page.locator('.biome-chip:disabled').count(), 0, 'all sectors unlock after the first run');
       // Idempotent settlement guard.
       const again = await page.evaluate(() => window.__ABYSS__.app.finalizePendingResult());
       assert.equal(again, false);
@@ -548,7 +570,7 @@ try {
       await page.click('[data-testid=lang-en]');
       await page.waitForTimeout(320);
       assert.equal(await txt(page, '.modal-title'), 'SYSTEM SETTINGS');
-      assert.deepEqual(await page.locator('.setting-info strong').allTextContents(), ['Language / 语言', 'Sound Effects', 'Ambient Score', 'Screen Shake']);
+      assert.deepEqual(await page.locator('.setting-info strong').allTextContents(), ['Language / 语言', 'Sound Effects', 'Ambient Score', 'Screen Shake', 'Cinematic Effects']);
       await shot(page, '15-settings-en.png');
       await page.keyboard.press('Escape');
       await page.waitForTimeout(250);
@@ -924,14 +946,20 @@ try {
       assert.equal(info.overflowX, false);
       await shot(page, '16-touch-menu-landscape.png');
       await page.tap('#btn-start');
-      await waitForDive(page, 1700);
+      await waitForDive(page, 2050);
       const dive = await page.evaluate(() => {
         const joy = document.getElementById('joystick').getBoundingClientRect();
+        const belt = document.getElementById('tool-belt').getBoundingClientRect();
+        const promptBox = document.getElementById('hud-prompt').getBoundingClientRect();
         const prompt = document.getElementById('hud-prompt-text').textContent;
+        const toolBoxes = [...document.querySelectorAll('#tool-belt .tool:not(.hidden)')].map((el) => { const r = el.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom }; });
         return {
           state: window.__ABYSS__.state,
           joyDisplay: getComputedStyle(document.getElementById('joystick')).display,
           joyBox: { left: joy.left, top: joy.top, right: joy.right, bottom: joy.bottom },
+          belt: { left: belt.left, top: belt.top, right: belt.right, bottom: belt.bottom },
+          promptBox: { top: promptBox.top, bottom: promptBox.bottom },
+          toolBoxes,
           prompt,
           actionKeysHidden: [...document.querySelectorAll('#hud-actions .act-key')].every((el) => getComputedStyle(el).display === 'none')
         };
@@ -939,6 +967,10 @@ try {
       assert.equal(dive.state, 'dive');
       assert.equal(dive.joyDisplay, 'flex');
       assert.ok(dive.joyBox.left >= 0 && dive.joyBox.right <= 844 && dive.joyBox.bottom <= 390);
+      assert.ok(dive.belt.left >= 0 && dive.belt.right <= 844 && dive.belt.top >= 0 && dive.belt.bottom <= 390, `tool belt outside landscape viewport: ${JSON.stringify(dive.belt)}`);
+      assert.equal(dive.toolBoxes.length, 3);
+      assert.ok(dive.toolBoxes.every((b) => b.l >= 0 && b.r <= 844 && b.t >= 0 && b.b <= 390));
+      assert.ok(dive.promptBox.bottom <= dive.belt.top + 1, 'prompt must sit above the tool belt in landscape');
       assert.ok(dive.prompt.includes('摇杆'), `touch tutorial should mention joystick, got: ${dive.prompt}`);
       assert.equal(dive.actionKeysHidden, true);
       await shot(page, '17-touch-dive-landscape.png');
@@ -1088,6 +1120,9 @@ try {
           salvage: box('act-salvage'),
           ret: box('act-return'),
           prompt: box('hud-prompt'),
+          belt: box('tool-belt'),
+          toolOxygen: box('tool-oxygen'),
+          toolDecoy: box('tool-decoy'),
           vw: innerWidth,
           vh: innerHeight
         };
@@ -1095,12 +1130,13 @@ try {
       assert.equal(info.state, 'dive');
       assert.notEqual(info.hintDisplay, 'none');
       assert.ok(info.hintText.includes('横屏'));
-      for (const key of ['joy', 'salvage', 'ret', 'prompt']) {
+      for (const key of ['joy', 'salvage', 'ret', 'prompt', 'belt', 'toolOxygen', 'toolDecoy']) {
         const b = info[key];
         assert.ok(b.left >= -1 && b.right <= info.vw + 1 && b.bottom <= info.vh + 1, `${key} outside portrait viewport: ${JSON.stringify(b)}`);
       }
-      // Prompt must not overlap the bottom control cluster.
-      assert.ok(info.prompt.bottom <= Math.min(info.joy.top, info.salvage.top) + 1, 'prompt should sit above the touch controls');
+      // Prompt must sit above the tool belt, which itself sits above the joystick/action cluster.
+      assert.ok(info.prompt.bottom <= info.belt.top + 1, 'prompt should sit above the tool belt in portrait');
+      assert.ok(info.belt.bottom <= Math.min(info.joy.top, info.salvage.top) + 1, 'tool belt should sit above the bottom controls');
       await page.tap('#act-light');
       await page.waitForTimeout(200);
       assert.equal(await page.evaluate(() => window.__ABYSS__.sim.sub.lightOn), false);
@@ -1207,7 +1243,279 @@ try {
     });
   });
 
-  // ======================================================================= network integrity
+    // ======================================================================= expansion
+  await suite('Expansion — 3 biomes, 3 creatures, tools, supply stations & cinematic toggle', async () => {
+    const ctx = await newContext();
+    const { page, errors } = await openGame(ctx, { save: EXPANSION_SAVE });
+
+    await step('biome picker is unlocked after first run; settings exposes the cinematic effects toggle', async () => {
+      assert.equal(await page.locator('.biome-chip').count(), 3);
+      assert.equal(await page.locator('.biome-chip:disabled').count(), 0);
+      await page.click('#btn-settings');
+      await page.waitForSelector('#modal:not(.hidden)');
+      const labels = await page.locator('.setting-info strong').allTextContents();
+      assert.ok(labels.includes('电影化特效'));
+      assert.equal(await page.locator('[data-testid=toggle-cinematicFx]').getAttribute('aria-checked'), 'true');
+      await page.click('[data-testid=toggle-cinematicFx]');
+      await page.waitForTimeout(200);
+      let st = await page.evaluate(() => ({ save: window.__ABYSS__.save.settings.cinematicFx, r: window.__ABYSS__.app.renderer.cinematicFx, m: window.__ABYSS__.app.menuRenderer.cinematicFx }));
+      assert.deepEqual(st, { save: false, r: false, m: false });
+      await page.click('[data-testid=toggle-cinematicFx]');
+      await page.waitForTimeout(200);
+      st = await page.evaluate(() => ({ save: window.__ABYSS__.save.settings.cinematicFx, r: window.__ABYSS__.app.renderer.cinematicFx, m: window.__ABYSS__.app.menuRenderer.cinematicFx }));
+      assert.deepEqual(st, { save: true, r: true, m: true });
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(220);
+    });
+
+    await step('selecting Kelp Labyrinth persists across reload; supply rack sells tools with stock caps', async () => {
+      await page.click('[data-testid=biome-kelp_labyrinth]');
+      await page.waitForTimeout(280);
+      let info = await page.evaluate(() => ({ sel: window.__ABYSS__.save.selectedBiome, active: document.querySelector('.biome-chip.is-active')?.dataset.biome, sector: document.getElementById('menu-sector-name').textContent }));
+      assert.deepEqual(info, { sel: 'kelp_labyrinth', active: 'kelp_labyrinth', sector: '藻冢迷宫' });
+      await page.reload({ waitUntil: 'networkidle' });
+      await page.waitForFunction(() => window.__ABYSS__ && window.__ABYSS__.state === 'menu');
+      await page.waitForTimeout(800);
+      info = await page.evaluate(() => ({ sel: window.__ABYSS__.save.selectedBiome, active: document.querySelector('.biome-chip.is-active')?.dataset.biome }));
+      assert.deepEqual(info, { sel: 'kelp_labyrinth', active: 'kelp_labyrinth' });
+
+      await page.click('#btn-upgrades');
+      await page.waitForSelector('#modal:not(.hidden)');
+      await page.waitForTimeout(420);
+      assert.equal(await page.locator('.supply-card').count(), 3);
+      await shot(page, '28-upgrades-supply-rack.png');
+      await page.click('[data-testid=buy-tool-oxygen_canister]');
+      await page.waitForTimeout(240);
+      await page.click('[data-testid=buy-tool-repair_kit]');
+      await page.waitForTimeout(240);
+      await page.click('[data-testid=buy-tool-decoy_beacon]');
+      await page.waitForTimeout(300);
+      const s = await saveOf(page);
+      assert.equal(s.cash, 1630);
+      assert.deepEqual(s.tools, { oxygen_canister: 1, repair_kit: 1, decoy_beacon: 1 });
+      assert.equal(await txt(page, '[data-testid=modal-cash]'), '¥1,630');
+      assert.ok((await page.locator('[data-tool-card=decoy_beacon] .supply-stock').textContent()).includes('1/3'));
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(240);
+    });
+
+    await step('Kelp Labyrinth dive uses the emerald biome, 4 jellies, starter tools and the cinematic renderer', async () => {
+      await page.click('#btn-start');
+      await waitForDive(page, 2000);
+      await page.mouse.move(820, 330);
+      await page.waitForTimeout(260);
+      const info = await page.evaluate(() => {
+        const sim = window.__ABYSS__.sim;
+        return {
+          state: window.__ABYSS__.state,
+          biome: sim.map.biome,
+          primary: sim.creatures[0].type,
+          jellies: sim.creatures.filter((c) => c.type === 'jelly').length,
+          stations: sim.stations.length,
+          tools: sim.tools,
+          cinematic: window.__ABYSS__.app.renderer.cinematicFx,
+          tutorialHidden: document.getElementById('tutorial-panel').classList.contains('hidden'),
+          toolButtons: [...document.querySelectorAll('#tool-belt .tool')].filter((b) => !b.classList.contains('hidden')).length
+        };
+      });
+      assert.equal(info.state, 'dive');
+      assert.equal(info.biome, 'kelp_labyrinth');
+      assert.equal(info.primary, 'anglerfish');
+      assert.equal(info.jellies, 4);
+      assert.equal(info.stations, 2);
+      assert.deepEqual(info.tools, { oxygen_canister: 1, repair_kit: 1, decoy_beacon: 1 });
+      assert.equal(info.cinematic, true);
+      assert.equal(info.toolButtons, 3, '3 tools visible (supply hidden until near a station)');
+      await shot(page, '22-kelp-start.png');
+    });
+
+    await step('electric jelly telegraphs 0.9s, discharges for 15 hull damage and updates the alert banner', async () => {
+      // Park one jelly in the hazard-free anchorage basin so only its discharge can hurt the sub.
+      const parked = await page.evaluate(() => {
+        const sim = window.__ABYSS__.sim;
+        const app = window.__ABYSS__.app;
+        const j = sim.creatures.find((c) => c.type === 'jelly');
+        j.homeX = 300; j.homeY = 640; j.x = 300; j.y = 640; j.driftRadius = 6; j.state = 'idle'; j.cooldown = 0;
+        sim.sub.x = 376; sim.sub.y = 640; sim.sub.vx = 0; sim.sub.vy = 0; sim.sub.lightOn = true; sim.sub.hull = 100; sim.sub.invuln = 0;
+        app.renderer.snapCamera();
+        return { x: j.x, y: j.y };
+      });
+      assert.ok(parked);
+      await page.waitForFunction(() => window.__ABYSS__.sim.creatures.some((c) => c.type === 'jelly' && c.state === 'charging'), { timeout: 1600 });
+      await page.waitForTimeout(140);
+      const charging = await page.evaluate(() => ({ alert: document.getElementById('hud-alert-title').textContent, cls: document.getElementById('hud-alert').className }));
+      assert.ok(charging.alert.includes('电光水母'));
+      await shot(page, '23-kelp-jelly-charge.png');
+      await page.waitForFunction(() => window.__ABYSS__.sim.stats.jellyShocks >= 1, { timeout: 2600 });
+      await page.waitForTimeout(140);
+      const hit = await page.evaluate(() => ({
+        hull: window.__ABYSS__.sim.sub.hull,
+        shocks: window.__ABYSS__.sim.stats.jellyShocks,
+        alert: document.getElementById('hud-alert-title').textContent,
+        cooldown: window.__ABYSS__.sim.creatures.filter((c) => c.type === 'jelly').some((c) => c.state === 'cooldown')
+      }));
+      assert.equal(hit.hull, 85);
+      assert.equal(hit.shocks, 1);
+      assert.ok(hit.alert.includes('电光水母放电'));
+      assert.equal(hit.cooldown, true);
+    });
+
+    await step('keys 1/2/3 trigger carry-in tools; empty stock is refused without consuming anything', async () => {
+      await page.evaluate(() => {
+        const sim = window.__ABYSS__.sim;
+        sim.sub.oxygen = 100;
+        sim.sub.hull = 50;
+      });
+      await page.keyboard.press('Digit1');
+      await page.waitForTimeout(160);
+      let info = await page.evaluate(() => ({ o2: window.__ABYSS__.sim.sub.oxygen, tools: window.__ABYSS__.sim.tools, alert: document.getElementById('hud-alert-title').textContent }));
+      assert.ok(info.o2 > 145 && info.o2 <= 152, `oxygen should rise by ~50, got ${info.o2}`);
+      assert.equal(info.tools.oxygen_canister, 0);
+      assert.ok(info.alert.includes('应急氧气罐'));
+      await page.keyboard.press('Digit2');
+      await page.waitForTimeout(160);
+      info = await page.evaluate(() => ({ hull: window.__ABYSS__.sim.sub.hull, tools: window.__ABYSS__.sim.tools, alert: document.getElementById('hud-alert-title').textContent }));
+      assert.equal(info.hull, 85);
+      assert.equal(info.tools.repair_kit, 0);
+      assert.ok(info.alert.includes('维修工具箱'));
+      await page.keyboard.press('Digit3');
+      await page.waitForTimeout(240);
+      info = await page.evaluate(() => ({
+        decoys: window.__ABYSS__.sim.decoys.length,
+        tools: window.__ABYSS__.sim.tools,
+        alert: document.getElementById('hud-alert-title').textContent,
+        alertCls: document.getElementById('hud-alert').className,
+        decoyActive: document.getElementById('tool-decoy').classList.contains('is-active'),
+        oxygenEmpty: document.getElementById('tool-oxygen').classList.contains('is-empty')
+      }));
+      assert.equal(info.decoys, 1);
+      assert.equal(info.tools.decoy_beacon, 0);
+      assert.ok(info.alert.includes('声呐诱饵'));
+      assert.ok(info.alertCls.includes('tone-legendary'));
+      assert.equal(info.decoyActive, true);
+      assert.equal(info.oxygenEmpty, true);
+      await shot(page, '24-kelp-tools-decoy.png');
+      // Refusals: keyboard and empty button.
+      await page.keyboard.press('Digit1');
+      await page.waitForTimeout(150);
+      assert.ok((await txt(page, '#hud-alert-title')).includes('库存为 0'));
+      await page.click('#tool-repair');
+      await page.waitForTimeout(150);
+      info = await page.evaluate(() => ({ tools: window.__ABYSS__.sim.tools, decoys: window.__ABYSS__.sim.decoys.length, alert: document.getElementById('hud-alert-title').textContent, decoyActive: document.getElementById('tool-decoy').classList.contains('is-active') }));
+      assert.deepEqual(info.tools, { oxygen_canister: 0, repair_kit: 0, decoy_beacon: 0 });
+      assert.equal(info.decoys, 1);
+      assert.ok(info.alert.includes('库存为 0'));
+    });
+
+    await step('supply station: G prompt, one-shot hull/O2/decoy recovery with caps, spent station hides prompt', async () => {
+      await page.evaluate(() => {
+        window.__ABYSS__.app.timedAlert = null;
+      });
+      const st = await page.evaluate(() => window.__ABYSS__.teleportStation(0));
+      assert.ok(st);
+      await page.waitForTimeout(450);
+      let info = await page.evaluate(() => ({
+        key: document.getElementById('hud-prompt-key').textContent,
+        prompt: document.getElementById('hud-prompt-text').textContent,
+        supplyHidden: document.getElementById('tool-supply').classList.contains('hidden'),
+        hull: window.__ABYSS__.sim.sub.hull,
+        oxygen: window.__ABYSS__.sim.sub.oxygen
+      }));
+      assert.equal(info.key, 'G');
+      assert.ok(info.prompt.includes('补给'));
+      assert.equal(info.supplyHidden, false);
+      await shot(page, '25-kelp-supply-station.png');
+      const before = { hull: info.hull, oxygen: info.oxygen };
+      await page.keyboard.press('KeyG');
+      await page.waitForTimeout(280);
+      info = await page.evaluate(() => ({
+        hull: window.__ABYSS__.sim.sub.hull,
+        oxygen: window.__ABYSS__.sim.sub.oxygen,
+        decoy: window.__ABYSS__.sim.tools.decoy_beacon,
+        supplies: window.__ABYSS__.sim.stats.suppliesUsed,
+        alert: document.getElementById('hud-alert-title').textContent,
+        supplyHidden: document.getElementById('tool-supply').classList.contains('hidden'),
+        prompt: document.getElementById('hud-prompt-text').textContent,
+        stationUsed: window.__ABYSS__.sim.stations[0].used
+      }));
+      assert.equal(info.hull, 100, 'hull should cap at 100');
+      assert.ok(info.oxygen > before.oxygen + 30, `oxygen should gain up to +45 (${before.oxygen} -> ${info.oxygen})`);
+      assert.equal(info.decoy, 1);
+      assert.equal(info.supplies, 1);
+      assert.ok(info.alert.includes('补给完成'));
+      assert.equal(info.supplyHidden, true);
+      assert.equal(info.stationUsed, true);
+      assert.ok(!info.prompt.includes('补给'));
+      await shot(page, '26-kelp-supplied.png');
+      await page.keyboard.press('KeyG');
+      await page.waitForTimeout(200);
+      info = await page.evaluate(() => ({ supplies: window.__ABYSS__.sim.stats.suppliesUsed, hull: window.__ABYSS__.sim.sub.hull, decoy: window.__ABYSS__.sim.tools.decoy_beacon }));
+      assert.deepEqual(info, { supplies: 1, hull: 100, decoy: 1 });
+    });
+
+    await step('settlement writes back remaining tools, counts tools/supplies and records the biome', async () => {
+      await extractToResult(page);
+      assert.equal(await stateOf(page), 'result');
+      assert.equal(await txt(page, '[data-testid=result-title]'), '安全返航');
+      assert.equal(await page.locator('.result-stats > div').count(), 8);
+      assert.ok((await txt(page, '.result-seed')).includes('藻冢迷宫'));
+      const statsText = await txt(page, '[data-testid=result-stats]');
+      assert.ok(statsText.includes('补给站'));
+      assert.ok(statsText.includes('工具使用'));
+      assert.equal((await saveOf(page)).cash, 1630, 'pending haul must not be banked before leaving the result');
+      await page.click('[data-testid=result-base]');
+      await page.waitForTimeout(480);
+      const s = await saveOf(page);
+      assert.equal(s.cash, 1630);
+      assert.deepEqual(s.tools, { oxygen_canister: 0, repair_kit: 0, decoy_beacon: 1 });
+      assert.equal(s.stats.totalToolsUsed, 3);
+      assert.equal(s.stats.totalSuppliesUsed, 1);
+      assert.equal(s.selectedBiome, 'kelp_labyrinth');
+      assert.equal(await stateOf(page), 'menu');
+    });
+
+    await step('Crystal Abyss: ruin warden is the primary predator, with 2 jellies and its own chase alert', async () => {
+      await page.click('[data-testid=biome-crystal_abyss]');
+      await page.waitForTimeout(260);
+      await page.click('#btn-start');
+      await waitForDive(page, 1950);
+      await page.mouse.move(820, 330);
+      const info = await page.evaluate(() => ({
+        biome: window.__ABYSS__.sim.map.biome,
+        primary: window.__ABYSS__.sim.creatures[0].type,
+        jellies: window.__ABYSS__.sim.creatures.filter((c) => c.type === 'jelly').length,
+        stations: window.__ABYSS__.sim.stations.length,
+        tools: window.__ABYSS__.sim.tools
+      }));
+      assert.equal(info.biome, 'crystal_abyss');
+      assert.equal(info.primary, 'warden');
+      assert.equal(info.jellies, 2);
+      assert.equal(info.stations, 2);
+      assert.deepEqual(info.tools, { oxygen_canister: 0, repair_kit: 0, decoy_beacon: 1 });
+      const parked = await page.evaluate(() => window.__ABYSS__.teleportNearCreature(214, 8));
+      assert.ok(parked && parked.type === 'warden');
+      await page.waitForFunction(() => window.__ABYSS__.sim.creatures[0].state === 'chase', { timeout: 2500 });
+      await page.waitForTimeout(520);
+      const chase = await page.evaluate(() => ({
+        state: window.__ABYSS__.sim.creatures[0].state,
+        alert: document.getElementById('hud-alert-title').textContent,
+        promptCls: document.getElementById('hud-prompt').className,
+        hull: window.__ABYSS__.sim.sub.hull
+      }));
+      assert.equal(chase.state, 'chase');
+      assert.ok(chase.alert.includes('遗迹守卫'));
+      assert.ok(chase.promptCls.includes('is-danger'));
+      // Capture the warden clearly chasing before the bite lands.
+      await shot(page, '27-crystal-warden.png');
+      await page.waitForFunction(() => window.__ABYSS__.sim.sub.hull <= 70, { timeout: 3500 });
+      await page.waitForTimeout(150);
+      assert.ok((await page.evaluate(() => window.__ABYSS__.sim.sub.hull)) <= 70, 'warden bite should deal 30');
+      assertNoErrors(errors);
+      await ctx.close();
+    });
+  });
+
+// ======================================================================= network integrity
   await suite('Network & resource integrity', async () => {
     await step('all requests are same-origin static assets; no external CDNs/fonts/audio and no failed requests', async () => {
       const external = allRequests.filter((u) => !u.startsWith(BASE) && !u.startsWith('data:') && !u.startsWith('blob:'));
