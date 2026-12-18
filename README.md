@@ -2,7 +2,7 @@
 
 > 深海之下，活着回来才算赚到。
 
-《深渊打捞局》是一款 **2D 俯视角深海打捞 Roguelite**。你驾驶一艘脆弱的打捞潜艇，在程序化生成的黑暗海底寻找沉船与遗迹，用声呐发现隐藏遗物，躲开深渊鮟鱇鱼，在氧气和船体耗尽前回到撤离点上浮；只有安全返航，战利品才会变成现金，用来升级潜艇、偿还公司债务，再挑战更深的海域。
+《深渊打捞局》是一款 **2.5D 电影化俯视角深海打捞 Roguelite**。你驾驶一艘脆弱的打捞潜艇，在程序化生成的黑暗海底寻找沉船与遗迹，用声呐发现隐藏遗物，躲开鮟鱇鱼、遗迹守卫与电光水母，在氧气和船体耗尽前利用工具与补给站活着回到撤离点上浮；只有安全返航，战利品才会变成现金，用来升级潜艇、购买消耗工具、偿还公司债务，再挑战三个风格与威胁截然不同的海域。
 
 - **在线游玩（GitHub Pages）**：<https://alunapp.cn/abyss-salvage-inc/>
 - **源码仓库**：<https://github.com/unknownparticles/abyss-salvage-inc>
@@ -10,7 +10,7 @@
 - **规格与任务**：[`openspec/changes/add-playable-web-game/`](./openspec/changes/add-playable-web-game/)
 - **验收记录**：[`docs/ACCEPTANCE.md`](./docs/ACCEPTANCE.md) · **开发日志**：[`docs/DEVLOG.md`](./docs/DEVLOG.md)
 
-> 说明：GDD §5 原定 Godot 4；依据后续要求，本实现改为**零依赖静态 Web**（原生 ES Modules + Canvas 2D + Web Audio），以直接托管到 GitHub Pages。GDD 中锁定的玩法循环、数值、危险系统与验收标准保持不变。仓库账户配置了自定义域名 `alunapp.cn`，因此 `unknownparticles.github.io/abyss-salvage-inc/` 会自动跳转到上方的正式地址。
+> 说明：GDD §5 原定 Godot 4；依据后续要求，本实现改为**零依赖静态 Web**（原生 ES Modules + Canvas 2D + Web Audio），以直接托管到 GitHub Pages。GDD 中锁定的核心循环、数值与 12 项验收保持不变；后续变更 `expand-replayability` 在保持兼容的前提下加入了 **3 个海域、3 类危险生物、3 种可携带工具、局内补给站与 2.5D 电影化立体视觉（含 Bloom、体积光、浮雕挤出、CSS 3D 主菜单）**。仓库账户配置了自定义域名 `alunapp.cn`，因此 `unknownparticles.github.io/abyss-salvage-inc/` 会自动跳转到上方的正式地址。
 
 ![ABYSS SALVAGE INC. 主菜单](./docs/screenshots/01-menu.png)
 
@@ -19,6 +19,7 @@
 - [玩法循环](#玩法循环)
 - [本地运行](#本地运行)
 - [操作方式](#操作方式)
+- [可玩性扩展：海域、生物、工具、补给站与 2.5D 立体视觉](#可玩性扩展海域生物工具补给站与-25d-立体视觉)
 - [玩法规则与数值](#玩法规则与数值)
 - [存档与结算边界](#存档与结算边界)
 - [截图与关键视觉瞬间](#截图与关键视觉瞬间)
@@ -66,8 +67,8 @@ python3 -m http.server 4173
 
 ```bash
 npm install
-npm test                 # 47 项 Node 逻辑与模拟测试
-npm run test:e2e         # 6 个浏览器验收套件、30 个步骤，并刷新 docs/screenshots/
+npm test                 # 59 项 Node 逻辑与模拟测试
+npm run test:e2e         # 7 个浏览器验收套件、38 个步骤，并刷新 docs/screenshots/
 CHROME_PATH=/path/to/chrome npm run test:e2e   # 非标准安装位置时指定浏览器
 ```
 
@@ -86,6 +87,8 @@ CHROME_PATH=/path/to/chrome npm run test:e2e   # 非标准安装位置时指定�
 | 推进器 | `Space` | 1.2 秒高速推进（360px/s），冷却 10 秒，生效期间额外耗氧 0.5/s |
 | 探照灯 | `F` | 开关前向锥形探照灯（260px）；关灯后自身可见范围变小，鮟鱇鱼视觉发现距离从 260px 降到 135px |
 | 返航 / 上浮 | `R` | 在撤离点外按下只点亮返航信标；进入绿色撤离圈（112px）后按下开始 1.8 秒上浮 |
+| 使用工具 | `1` / `2` / `3` | 应急氧气罐 / 维修工具箱 / 声呐诱饵浮标（或点击 HUD 左下工具带） |
+| 补给站 | `G` | 在补给站 86px 内使用一次性补给（或点击出现的绿色“补给”按钮） |
 | 暂停 | `Esc` / `P` | 暂停并冻结氧气、计时、冷却与全部 AI |
 | 主菜单开始 | `Enter` | 未聚焦按钮时直接进入下潜 |
 
@@ -93,7 +96,55 @@ CHROME_PATH=/path/to/chrome npm run test:e2e   # 非标准安装位置时指定�
 
 - 左侧虚拟摇杆：八方向移动。
 - 右下按钮区：推进、探照灯、声呐、打捞、返航/上浮；按钮状态、冷却遮罩与键盘操作一致。
+- 工具带：左下/底部工具按钮（氧气、维修、诱饵；靠近补给站时出现“补给”按钮），全部可触屏点击。
 - 粗指针设备自动进入触屏模式；竖屏设备会显示“横屏游玩体验更佳”提示，但所有控件仍可操作。
+
+## 可玩性扩展：海域、生物、工具、补给站与 2.5D 立体视觉
+
+### 三个可选海域
+
+首局仍固定为引导种子 `20261218` 的硫磺裂谷；完成首局后解锁其余海域，在主菜单“海域选择”切换并随存档持久化。每个海域拥有独立地图模板、环境色调、岩石/装饰密度、威胁编成与战利品倾向，并都通过 BFS 连通性校验。
+
+| 海域 | 环境与地图 | 主要威胁 | 战利品与体验倾向 |
+| --- | --- | --- | --- |
+| 硫磺裂谷 Sulfur Rift | 经典暗青绿 + 红色热泉/骸骨；原引导布局 | 1 只深渊鮟鱇鱼，0 只水母 | 均衡，适合熟悉规则 |
+| 藻冢迷宫 Kelp Labyrinth | 翡翠绿藻海，海藻/珊瑚与礁石更密，沉船位于南/东北侧 | 1 只深渊鮟鱇鱼 + 4 只电光水母 | 优秀遗物权重更高、补给站路线更绕 |
+| 晶渊遗境 Crystal Abyss | 靛蓝紫罗兰晶簇与符文石、玄武岩 | 1 只遗迹守卫 + 2 只电光水母 | 额外深海晶体/古代雕像，高价值高风险 |
+
+### 三类危险生物
+
+| 生物 | 行为 | 关键数值 | 应对 |
+| --- | --- | --- | --- |
+| 深渊鮟鱇鱼 | 经典五态追击（巡逻/警戒/追逐/搜索/返回） | 开灯 260px / 关灯 135px、追逐 155px/s、伤害 25、丢失 5s | 关灯、推进、遮挡后甩开 |
+| 遗迹守卫 | 领地型重型追击，围绕晶渊遗境遗迹巡逻 | 开灯 220px / 关灯 120px、巡逻 42 / 追逐 130px/s、伤害 30、警戒 0.45s、丢失 3.5s | 关灯推进，把它引离遗迹 330px 领地即自动脱战 |
+| 电光水母 | 不追逐的范围型漂浮危险；靠近/灯光触发 | 触发 120px（关灯 75px）→ 蓄能 0.9s → 100px 内放电 15 伤害 → 冷却 2.2s | 看到蓄能电弧立刻离开 100px，或关灯绕行 |
+
+### 三种可携带工具（装备库“补给架”）
+
+| 工具 | 售价 | 效果 | 使用键 |
+| --- | --- | --- | --- |
+| 应急氧气罐 | ¥120 | 氧气 +50 秒（不超过上限） | `1` / 工具带按钮 |
+| 维修工具箱 | ¥150 | 船体 +35（不超过上限） | `2` / 工具带按钮 |
+| 声呐诱饵浮标 | ¥100 | 原地部署 7 秒，每 1 秒发出 520px 诱饵噪声，把追击者引向诱饵；同时只能存在 1 个 | `3` / 工具带按钮 |
+
+- 每种最多囤 3 个；现金不足或已满时按钮禁用。下潜时复制库存到本局，**用完才消耗，未用保留**；结算写回剩余库存，失败局同样只扣已使用部分，下潜途中刷新不会提前消耗。
+- 满氧气/满船体/空库存/已有诱饵在场时拒绝使用且不扣库存，并给出提示。
+
+### 局内补给站
+
+- 每张地图 **2 个**，非碰撞实体，会出现在声呐接触标记中，并在黑暗中发出可见灯环。
+- 潜艇进入 86px 内，HUD 出现 `G 补给：船体 +30 · 氧气 +45 · 诱饵 +1` 提示与绿色“补给”按钮；每站每局只能使用一次，全部效果受上限约束（诱饵最多 3）。
+- 使用后站点熄灭变暗，提示消失；下一次下潜重置；不扣永久现金。结算统计会记录补给次数与工具使用次数。
+
+### 2.5D 电影化立体视觉（“至少看起来像 3D”）
+
+不迁移到 WebGL/Three.js，通过渲染层升级获得接近 3D 的纵深与材质：
+
+- **浮雕挤出**：礁石、沉船、遗迹石柱/祭坛、撤离平台与补给站都有朝右下的挤出侧壁、左上高光、顶面棱面与环境遮蔽；不同海域有独立海床调色板与装饰（藻海 / 晶簇 / 符文）。
+- **立体实体**：潜艇、鮟鱇鱼、遗迹守卫（重甲双钳 + 挖矿纹路）、电光水母（半透明伞盖 + 触手 + 蓄能电弧）与诱饵浮标均有软投影、高光/边缘光与自发光。
+- **体积光与后期**：海面斜射体积光柱与光束尘埃、流动焦散、探照灯雾光、半分辨率 Bloom（≤ 主画布 1/2 且 ≤ 960×540）、深度雾气与暗角。
+- **主菜单 3D 感**：立体叠层标题、CSS 3D 透视倾斜的玻璃资产面板、带悬停高光的导航按钮、系泊潜艇的高光/投影/扫掠聚光与鼠标视差。
+- 设置新增“电影化特效”开关（默认开启，可关闭 Bloom、体积光、焦散与视差）；`prefers-reduced-motion` 下自动关闭透视与位移动效。所有立体感仅为视觉层，**不改变碰撞、命中与输入坐标**。
 
 ## 玩法规则与数值
 
@@ -150,7 +201,7 @@ CHROME_PATH=/path/to/chrome npm run test:e2e   # 非标准安装位置时指定�
 ## 存档与结算边界
 
 - 浏览器本地存档键：`localStorage["abyss_salvage_save_v1"]`；存档版本 `version: 1`。
-- 保存内容：现金、债务、债务清零标记、三项升级等级、图鉴已发现列表与带回次数、下潜/成功/失败次数、最佳单次收获、累计收益、未知遗物保底计数、首局完成标记、生涯统计、设置（语言、音效、配乐、镜头震动）。
+- 保存内容：现金、债务、债务清零标记、三项升级等级、已选海域 `selectedBiome`、工具库存 `tools`（氧气罐/维修箱/诱饵，各 0–3）、图鉴已发现列表与带回次数、下潜/成功/失败次数、最佳单次收获、累计收益、未知遗物保底计数、首局完成标记、生涯统计（含工具使用次数/补给次数）、设置（语言、音效、配乐、镜头震动、电影化特效）。旧版 v1 存档缺少新字段时自动补默认值，不影响既有资产。
 - **单局与永久资产严格分离**：下潜中的货舱只存在于模拟实例；安全撤离到达结果界面后，点击“返回基地 / 再次下潜 / 前往装备库”才把本局估值写入永久现金，且结算幂等。
 - 如果玩家在**结果界面**直接关闭/刷新页面，会在 `pagehide`/`beforeunload` 时自动完成一次结算；如果还在**下潜途中**刷新，本局临时战利品直接丢弃，不会提前计入现金。
 - 读取到损坏存档时回退默认状态，并把损坏原文备份到 `abyss_salvage_save_v1_corrupt_backup`；`localStorage` 被禁用时降级为内存存档并提示。
@@ -170,11 +221,19 @@ CHROME_PATH=/path/to/chrome npm run test:e2e   # 非标准安装位置时指定�
 | --- | --- |
 | ![关灯](./docs/screenshots/10-lights-off.png) | ![追逐](./docs/screenshots/11-anglerfish-chase.png) |
 
-| 安全返航结算 | 装备库 |
+| 安全返航结算 | 装备库（含补给架） |
 | --- | --- |
-| ![安全返航](./docs/screenshots/04-result-success.png) | ![装备库](./docs/screenshots/06-upgrades.png) |
+| ![安全返航](./docs/screenshots/04-result-success.png) | ![装备库](./docs/screenshots/28-upgrades-supply-rack.png) |
 
-更多截图（失败结算、图鉴、设置、暂停、触屏横竖屏、公网页面）见 [`docs/screenshots/`](./docs/screenshots/)。
+| 藻冢迷宫（电光水母蓄能） | 补给站与工具带 |
+| --- | --- |
+| ![藻冢迷宫](./docs/screenshots/23-kelp-jelly-charge.png) | ![补给站](./docs/screenshots/25-kelp-supply-station.png) |
+
+| 晶渊遗境：遗迹守卫追逐 | 声呐诱饵浮标 |
+| --- | --- |
+| ![遗迹守卫](./docs/screenshots/27-crystal-warden.png) | ![诱饵](./docs/screenshots/24-kelp-tools-decoy.png) |
+
+更多截图（失败结算、图鉴、设置、暂停、触屏横竖屏、公网页面）见 [`docs/screenshots/`](./docs/screenshots/)（共 29 张）。
 
 ## 技术架构
 
@@ -189,23 +248,25 @@ CHROME_PATH=/path/to/chrome npm run test:e2e   # 非标准安装位置时指定�
 │   │   ├── rng.js              # 种子哈希与 mulberry32 PRNG
 │   │   ├── items.js            # 10 种遗物与中英文名称/描述/权重
 │   │   ├── upgrades.js         # 三项升级、属性聚合、可选债务偿还
+│   │   ├── biomes.js           # 3 个海域模板/编成/调色板配置
+│   │   ├── tools.js            # 3 种消耗工具目录、库存与购买
 │   │   ├── save.js             # 默认存档、规范化、损坏备份、无存储降级
 │   │   ├── i18n.js             # 简体中文 / English 词典与插值
 │   │   └── audio.js            # Web Audio 程序化氛围音乐、紧张层与全部 SFX
 │   ├── game/
 │   │   ├── mapgen.js           # 模板 + 种子生成、区域、战利品、BFS 连通性校验
-│   │   ├── dive.js             # 纯逻辑 DiveSim：操控、声呐、打捞、氧气/船体、AI、撤离、事件队列
-│   │   ├── art.js              # 程序化静态海床/沉船/遗迹/礁石/平台与物品矢量绘制
-│   │   └── renderer.js         # 相机、光照遮罩、探照灯、声呐波纹、粒子、准星与后期
+│   │   ├── dive.js             # 纯逻辑 DiveSim：操控、声呐、打捞、氧气/船体、多生物 AI、工具/诱饵/补给站、撤离、事件队列
+│   │   ├── art.js              # 程序化静态海床/沉船/遗迹/礁石/平台 + 2.5D 浮雕挤出与三海域调色板
+│   │   └── renderer.js         # 相机、光照遮罩、探照灯、声呐波纹、水母/守卫、体积光/焦散/Bloom、准星与后期
 │   └── ui/
 │       ├── icons.js            # 内联 SVG 图标与物品图
 │       └── menuScene.js        # 系泊潜艇、深海平台、龙门吊、海藻/鱼群/光束动画
 ├── scripts/
 │   ├── serve.mjs               # 零依赖静态文件服务器（防路径穿越）
 │   └── e2e.mjs                 # Playwright 浏览器验收（桌面 / 失败 / 触屏 / 视觉 / 网络）
-├── tests/                      # Node 内置测试运行器：core / mapgen / dive（47 项）
-├── docs/                       # 开发日志、验收记录、22 张走查截图
-├── openspec/                   # OpenSpec 配置与 add-playable-web-game 规格、设计、任务
+├── tests/                      # Node 内置测试运行器：core / mapgen / dive / expansion（59 项）
+├── docs/                       # 开发日志、验收记录、29 张走查截图
+├── openspec/                   # OpenSpec 配置与 add-playable-web-game、expand-replayability 规格/设计/任务
 ├── package.json                # 仅开发脚本与 playwright-core 开发依赖
 └── README.md
 ```
@@ -223,24 +284,28 @@ CHROME_PATH=/path/to/chrome npm run test:e2e   # 非标准安装位置时指定�
 本项目从前期开始采用 [OpenSpec](https://github.com/Fission-AI/OpenSpec) 规格驱动：
 
 - 配置：`openspec/config.yaml`（`spec-driven`，中文产物，保留 `SHALL/MUST` 结构）。
-- 当前变更：`add-playable-web-game`，包含 4 个产物与 8 项能力规格：
-  - `proposal.md`、`design.md`、`tasks.md`（41 项任务，已全部完成）
-  - `specs/dive-generation/`、`specs/submarine-and-salvage/`、`specs/survival-and-extraction/`、`specs/anglerfish-ai/`、`specs/company-progression/`、`specs/game-flow-and-ui/`、`specs/presentation-and-audio/`、`specs/static-web-delivery/`
+已建立两个按顺序衔接的变更：
+
+1. `add-playable-web-game`（基线 MVP）：4 个产物、8 项能力规格、41 项任务全部完成。
+   - `specs/`：`dive-generation`、`submarine-and-salvage`、`survival-and-extraction`、`anglerfish-ai`、`company-progression`、`game-flow-and-ui`、`presentation-and-audio`、`static-web-delivery`
+2. `expand-replayability`（可玩性与 2.5D 立体视觉扩展）：4 个产物、5 项新能力规格、31 项任务全部完成。
+   - `specs/`：`biome-variety`、`creature-variety`、`expedition-tools`、`supply-stations`、`cinematic-depth-visual`
 
 ```bash
-npx -y @fission-ai/openspec@2.4.1 status --change add-playable-web-game
+npx -y @fission-ai/openspec@2.4.1 status --change expand-replayability
+npx -y @fission-ai/openspec@2.4.1 validate expand-replayability --strict
 npx -y @fission-ai/openspec@2.4.1 validate add-playable-web-game --strict
 ```
 
-实现阶段按 `tasks.md` 推进并回勾任务；变更尚未归档，待审阅确认后再通过 `openspec archive add-playable-web-game` 合并主规格。
+实现阶段按各自 `tasks.md` 推进并回勾任务；两个变更尚未归档，待审阅确认后按顺序归档，将 13 份能力规格合并进主规格库。
 
 ## 测试与验收
 
 | 验证层 | 命令 | 最新结果 |
 | --- | --- | --- |
-| 逻辑与模拟 | `npm test` | ✅ 47 / 47 通过（数据/升级/存档/i18n、地图生成与连通性、完整 DiveSim 与 AI 状态机） |
-| 浏览器端到端 | `npm run test:e2e` | ✅ 6 套件 / 30 步骤通过：桌面完整循环、失败/放弃/自动结算/债务/重置/存储降级、触屏横屏与竖屏、视觉走查、网络完整性 |
-| 资源与隐私 | 同上（网络监听） | ✅ 224 个请求全部同源；外部请求 0；失败请求 0；无字体/音频文件请求 |
+| 逻辑与模拟 | `npm test` | ✅ 59 / 59 通过（原 47 项 + 扩展 12 项：海域/守卫/水母/工具/诱饵/补给站/旧存档兼容） |
+| 浏览器端到端 | `npm run test:e2e` | ✅ 7 套件 / 38 步骤通过：原 6 套件全部回归 + 扩展套件（海域切换、补给架购买、水母放电、工具使用、补给站、守卫追逐、电影化开关） |
+| 资源与隐私 | 同上（网络监听） | ✅ 288 个请求全部同源；外部请求 0；失败请求 0；无字体/音频文件请求 |
 | 规格校验 | `npx -y @fission-ai/openspec@2.4.1 validate add-playable-web-game --strict` | ✅ 通过 |
 | 语法检查 | `node --check src/main.js src/game/renderer.js scripts/e2e.mjs ...` | ✅ 通过 |
 | 公网发布 | GitHub Pages + 外部浏览器渲染检查 | ✅ `https://alunapp.cn/abyss-salvage-inc/` 返回 200，外部渲染确认主菜单；见下节 |
@@ -260,9 +325,11 @@ GDD §7.2 的 12 项开发验收逐项证据见 [`docs/ACCEPTANCE.md`](./docs/AC
 
 ## 已知限制
 
-- 本次范围严格限定在 GDD 的 P0 + 关键 P1；GDD P2（多人、多潜艇、多海域、复杂剧情、船员、动态市场、复杂物理、科技树、实时 AI 对话、复杂生态）与随机事件、保险、主动战斗均未实现。
+- 扩展后拥有 3 个海域与 3 类危险生物，但仍是围绕 GDD 核心循环的轻量扩展；GDD P2 中的多人、多潜艇、完整多海域战役、复杂剧情、船员、动态市场、科技树、实时 AI 对话等与随机事件、保险、主动战斗均未实现。
+- “看起来像 3D”采用 2.5D 电影化立体渲染与 CSS 3D UI，而非真 3D 可自由旋转镜头或 WebGL 渲染器；立体挤出只影响外观，不改变碰撞/命中。
 - 不是 PWA：未注册 Service Worker，不能安装到桌面或离线启动；但页面加载完成后运行时不依赖外部网络。
-- 鮟鱇鱼使用直线追逐 + 碰撞推出而非寻路，玩家可能利用大型障碍物卡住它；这是可接受的逃脱技巧。
+- 鮟鱇鱼/遗迹守卫使用直线追逐 + 碰撞推出而非寻路，玩家可能利用大型障碍物遮挡或卡住它们；这是可接受的逃脱技巧。
+- 补给站为免费限量一次性补给（每图 2 个），工具需现金购买；后续可依据试玩数据调整恢复量、价格与冷却。
 - 结果页关闭标签页时的自动结算依赖 `pagehide`/`beforeunload`；在极少数不触发这些事件的强制终止场景下，待结算收益可能不会入账。
 - 仅提供简体中文与 English；触屏竖屏可玩但推荐横屏；键盘焦点会保留在最后点击的按钮上，按 Space/Enter 会激活该按钮而非全局游戏动作。
 

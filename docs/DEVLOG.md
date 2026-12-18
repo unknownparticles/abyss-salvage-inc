@@ -13,6 +13,7 @@
 | 3. 渲染、音频与界面接线 | `dbb1dca` `54805a0` | ✅ 主菜单场景、控制台 UI、光照/声呐/追逐视觉、Web Audio、HUD/触屏/结算/面板 |
 | 4. 浏览器验收与视觉走查 | `01e421e` | ✅ 6 套件 30 步 E2E、22 张截图、修复走查问题 |
 | 5. 文档、规格勾选与发布 | `docs: 完成 README…`（最终提交见 `git log -1`） | ✅ README、DEVLOG、ACCEPTANCE、任务 41/41、Pages 公网验证 |
+| 6. 可玩性扩展与 2.5D 立体视觉 | `46fc013` 规划 + 实现提交（见 `git log`） | ✅ 3 海域 / 3 生物 / 3 工具 / 补给站 / 2.5D 立体渲染；59 项单测、7 套件 38 步 E2E、29 张截图 |
 
 ---
 
@@ -237,3 +238,69 @@
 - 未进行真实玩家试玩与数据采集（平均单局时长、第二局开始率、最受欢迎升级/遗物）；建议 Demo 公开后根据反馈微调数值，但任何改动应先更新规格与测试。
 - 可选后续：PWA Service Worker 离线安装、随机事件、更多海域/遗物（属于后续版本范围）。
 - 开发机网络无法直接对 `https://alunapp.cn` 进行本地 Playwright 公网走查，已用外部抓取 + Microlink 浏览器渲染替代；若需本地直连复测，请在可正常解析/访问 `alunapp.cn` 的网络环境执行。
+
+
+---
+
+## 阶段 6 · 可玩性扩展与 2.5D 立体视觉（`expand-replayability`）
+
+**背景与规划**
+
+- 用户提出“可玩性方面：不同地图、不同怪物、不同工具资源、补给站设定”以及“希望看起来至少像 3D”。
+- 新建 OpenSpec 变更 `expand-replayability`（提交 `46fc013`）：5 项新能力规格（`biome-variety`、`creature-variety`、`expedition-tools`、`supply-stations`、`cinematic-depth-visual`）、设计文档与 31 项任务；`--strict` 校验通过后按任务实施。
+
+**完成了什么**
+
+1. **数据与存档**
+   - 新增 `src/core/biomes.js`：三海域（硫磺裂谷/藻冢迷宫/晶渊遗境）的模板锚点、岩石与装饰偏置、主要生物、水母/补给站锚点、战利品权重与调色板键。
+   - 新增 `src/core/tools.js`：应急氧气罐 ¥120/+50 秒氧气、维修工具箱 ¥150/+35 船体、声呐诱饵浮标 ¥100/7 秒/520px 噪声；单种库存上限 3；`buyTool`/`canBuyTool`/`sanitizeTools`。
+   - `save.js` 向后兼容扩展：`selectedBiome`、`tools`、`stats.totalToolsUsed/totalSuppliesUsed`、`settings.cinematicFx`；旧版 v1 存档自动补默认值。
+2. **地图生成 `mapgen.js`**
+   - 模板按海域读取并保留硫磺裂谷引导种子 `20261218` 的随机流（原有地图完全可复现）。
+   - 藻冢迷宫：独立沉船/遗迹/危险区/巡逻点；更多礁石（30–34）与 200+ 海藻/珊瑚装饰；4 只水母。
+   - 晶渊遗境：西北/东南沉船与东侧遗迹；守卫以遗迹为中心的 5 点巡逻环；玄武岩偏置与晶簇/符石装饰；2 只水母；至少 2–3 件深海晶体。
+   - 每图 2 个补给站（距出生点 >300px、岩石 80px 净空、可达性校验）；水母锚点避开出生点/沉船/遗迹/岩石；声呐可标记补给站。
+   - 三海域各 20 个种子生成测试全部连通、无重叠、编成正确。
+3. **模拟 `dive.js`**
+   - 追击者配置参数化：鮟鱇鱼保持原数值；遗迹守卫（开灯 220/关灯 120、追逐 130px/s、伤害 30、警戒 0.45s、丢失 3.5s、咬合 1.5s、领地 330px）复用五态状态机，越界立即 `return` 并记录 `creature_lost { reason:'territory' }`。
+   - 电光水母：围绕锚点漂浮；开灯 120px/关灯 75px 触发 0.9s 蓄能；100px 内放电 15 伤害后 2.2s 冷却；不追逐、不响应噪声/诱饵、不参与甩开统计。
+   - 工具 API：`useTool`（氧气/维修上限钳制、诱饵部署与同时 1 个限制、空/满/已有诱饵拒绝）；`decoys` 7 秒 TTL、每秒 520px `decoy` 噪声；`emitNoise` 对追逐中的诱饵噪声改写最后目击点并重置丢失计时。
+   - 补给站 API：`getNearbyStation`/`useSupplyStation`（+30 船体、+45 氧气、+1 诱饵、受上限、一次性）；补给站/诱饵/水母/工具状态进入结果与统计。
+   - `getResult()` 新增 `biome`、`toolsLeft`、`toolsUsed` 与统计字段；`finalizePendingResult()` 写回工具库存、累加工具/补给统计。
+4. **界面与交互**
+   - 主菜单新增海域选择器（首局锁定其他海域；首局后解锁、持久化、当前海域名称/说明同步）；装备库新增“补给架”三张工具卡（价格/库存/禁用态）与购买逻辑。
+   - HUD 新增工具带（氧气/维修/诱饵 + 近补给站时出现的“补给”按钮）；快捷键 `1/2/3/G`；角标、空库存、诱饵激活、补给隐藏状态；提示条/警报/音频接入水母蓄能、放电、工具使用/拒绝、补给、守卫专属追逐/脱战提示；结算各项统计扩展到 8 项并显示海域名。
+   - 三海域/工具/补给站/新生物/新提示全部中英成对词条；新图标 `canister`、`wrench`、`decoy`、`supply`；新 Web Audio 音效 `toolUse`、`resupply`、`jellyCharge`、`jellyShock`。
+5. **2.5D 电影化立体视觉**
+   - `art.js`：三海域海床调色板（背景渐变/探索/遗迹/淤泥/静态焦散底纹/海域大字）；礁石挤出侧壁 + 浮空投影 + 顶面高光/棱面/裂缝；沉船侧舷挤出、更高对比甲板、舷缘高光与叠层建筑；遗迹圆台/祭坛/石柱侧壁与倒角高光；撤离平台厚边钢圈；新增晶簇/符文装饰。
+   - `renderer.js`：半分辨率 Bloom（上限 960×540，用离屏画布模糊后 `lighter` 叠加，可用 `cinematicFx` 关闭）；从海面斜射的体积光柱与光束尘埃；动态焦散；补给站/诱饵/水母的阴影、灯环、辉光、蓄能电弧、放电白闪与“!”预警；遗迹守卫专属重甲双钳绘制；补给站与诱饵开光照孔；声呐/治疗/补给事件光束。
+   - `menuScene.js` + CSS：深海光池、龙门吊扫掠聚光、潜艇更大的悬浮投影与边缘光晕、前景海藻反向视差；标题立体叠层、资产面板 CSS 3D 透视倾斜与高光、按钮立体阴影；触屏/窄屏/`prefers-reduced-motion` 关闭倾斜。
+   - 设置新增“电影化特效”开关（默认开），关闭后禁用 Bloom、体积光柱、动态焦散、菜单视差，保留基础接触阴影与玩法反馈。
+
+**修改/新增的文件**
+
+- 新增：`src/core/biomes.js`、`src/core/tools.js`、`tests/expansion.test.js`、`openspec/changes/expand-replayability/**`、`docs/screenshots/22-kelp-start.png`、`23-kelp-jelly-charge.png`、`24-kelp-tools-decoy.png`、`25-kelp-supply-station.png`、`26-kelp-supplied.png`、`27-crystal-warden.png`、`28-upgrades-supply-rack.png`
+- 修改：`src/core/save.js`、`i18n.js`、`audio.js`、`icons.js`；`src/game/mapgen.js`、`dive.js`、`art.js`、`renderer.js`；`src/ui/menuScene.js`；`index.html`、`styles/main.css`、`src/main.js`；`scripts/e2e.mjs`；`tests/expansion.test.js`；全部旧截图重新生成；`README.md`、`docs/DEVLOG.md`、`docs/ACCEPTANCE.md`
+
+**如何验证**
+
+- `npm test` → **59 / 59 通过**（原 47 项 + `tests/expansion.test.js` 12 项：工具目录与购买、旧存档兼容、海域模板/编成、60 张跨海域地图生成与连通性、引导地图完整、补给站效果/上限/上锁/统计、声呐补给标记、DiveSim 工具/诱饵/冷却、诱饵引开鮟鱇鱼、守卫 30 伤害/领地脱战、水母蓄能/命中/走位躲避/关灯触发、多人多生物冻结）。
+- `npm run test:e2e` → **7 套件 / 38 步通过，288 个同源请求，0 外部/失败请求**。原 6 套件全部回归通过；新增套件 6 验证：首局海域锁定与首局后解锁、电影化开关联动、切换藻冢迷宫并刷新保留、补给架购买扣款/库存/弹窗更新、藻冢下潜（4 水母/工具 1-1-1/电影化渲染开启）、水母 0.9s 蓄能 → 15 伤害 → 冷却、`1/2/3` 使用与空库存拒绝、补给站 `G` 提示与一次性恢复/上限/熄灭、结算写回剩余工具并记录补给/工具/海域名、晶渊遗境守卫 30 伤害与专属追逐警报。
+- `openspec validate expand-replayability --strict` 与 `add-playable-web-game --strict` 均通过；两个变更任务均为全勾选。
+- 截图走查：主菜单 3D 感与海域选择器、三海域下潜、水母蓄能/放电、补给站、诱饵、守卫追逐、补给架、8 项统计的桌面与触屏结果页均重新生成并人工查看。
+
+**实施中修复的问题**
+
+1. `save.js` 规范化最初漏写 `settings.cinematicFx` 默认值，导致设置开关初始为关闭；补上默认 true 与 `settings.cinematicFx !== false` 规范化。
+2. 调试钩子 `teleportStation/teleportNearJelly/teleportNearCreature` 误调用不存在的 `app.teleport`，改为 `api.teleport`。
+3. 未使用的补给站标签在靠近屏幕边缘时被 `_drawPill` 的水平钳制拉到屏幕内，出现“站点在屏外却有标签”；将站点标签可见边距收窄为 18px。
+4. 水母 E2E 初版把“安全锚区”当开放水域传送，水母放电击退后潜艇撞到岩石额外掉 3 血，导致 82≠85 的偶发断言失败；测试改为把水母与潜艇放到出生点 250px 无岩石安全水域，行为断言稳定为 15 点放电伤害。
+5. 截图 `28-upgrades-supply-rack.png` 初版在模态淡入动画第一帧截取呈半透明重影；等待 420ms 后重拍；触屏横屏截图也等待开场动画完全淡出。
+6. 晶渊守卫截图初版在撕咬瞬间拍摄导致潜艇/守卫/图标堆叠；改为守卫追逐接近途中拍摄，再等待咬伤断言。
+
+**仍然存在的问题 / 后续建议**
+
+- 新的 OpenSpec 变更已全部实现，但仍待确认归档；归档顺序建议 `add-playable-web-game` → `expand-replayability`。
+- 三海域/守卫/水母/工具/补给站的数值尚未经过真实玩家试玩；后续调整需先更新 `expand-replayability` 规格与测试。
+- 2.5D 立体视觉是“看起来像 3D”的方案而非真 3D 自由镜头；Bloom 使用 Canvas filter，极老浏览器若不支持则自动跳过（仍保留其他光影）。
+- 开发机网络仍不能直连 `alunapp.cn` 自定义域名；发布后继续用外部抓取 + Microlink 验证最新公网页面。

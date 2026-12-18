@@ -1,7 +1,8 @@
 # 验收记录 · ABYSS SALVAGE INC.
 
 > 对应 GDD §7.2 “开发验收清单” 12 项与 `openspec/changes/add-playable-web-game` 能力规格。  
-> 最近一次完整验证：`npm test` → **47 / 47 通过**；`npm run test:e2e` → **6 套件 / 30 步通过**；`openspec validate add-playable-web-game --strict` → **valid**；公网 `https://alunapp.cn/abyss-salvage-inc/` 外部渲染确认主菜单。
+> 最近一次完整验证：`npm test` → **59 / 59 通过**；`npm run test:e2e` → **7 套件 / 38 步通过**；`openspec validate expand-replayability --strict` 与 `add-playable-web-game --strict` → **valid**；公网 `https://alunapp.cn/abyss-salvage-inc/` 外部渲染确认。
+> 说明：12 项 GDD 验收为基线要求，扩展变更 `expand-replayability` 全部实现后仍保持 12/12；其新增能力的验收见文末“扩展验收”。
 
 ## GDD 12 项开发验收清单
 
@@ -20,30 +21,33 @@
 | 11 | 网页端键盘操作正常 | ✅ | E2E 使用真实键盘事件完成：`E` 声呐、`D` 移动、`F` 关灯/开灯（视觉巡游）、`R` 返航/上浮、`Esc` 暂停/恢复/关闭面板、`Enter` 从主菜单开始下潜（首次放弃引导局后仅按 Enter 进入）；`Space` 推进与跳跃防滚动由逻辑/模拟测试和触屏推进按钮覆盖；逻辑测试覆盖全部键位映射；E2E 确认 `scrollY=0`、焦点按钮 Space/Enter 不冲突 |
 | 12 | 手机触控基本可用 | ✅ | E2E 套件 3（844×390 横屏触屏）：主菜单开始按钮在视口内；CDP 触摸拖拽虚拟摇杆移动并复位；推进/探照灯/声呐/自动打捞（铜线圈入舱 ¥120）/返航上浮；紧凑结果页三按钮在视口内；套件 4（390×844 竖屏）：主菜单无横向溢出、开始按钮完整可见、下潜显示横屏提示且摇杆/按钮/提示互不遮挡。截图 `16-touch-menu-landscape.png`、`17-touch-dive-landscape.png`、`18-touch-result.png`、`19-mobile-menu-portrait.png`、`20-mobile-dive-portrait.png` |
 
-**12 / 12 通过。**
+**12 / 12 通过（在 `expand-replayability` 扩展实现后回归仍全部通过）。**
 
 ## 自动化验证命令与结果
 
 ```bash
 npm test
-# ℹ tests 47 · pass 47 · fail 0
+# ℹ tests 59 · pass 59 · fail 0
 
 npm run test:e2e
-# E2E PASSED — 6 suites, 30 steps, 224 same-origin requests, 0 external requests, 0 failed requests.
+# E2E PASSED — 7 suites, 38 steps, 288 same-origin requests, 0 external requests, 0 failed requests.
 
+npx -y @fission-ai/openspec@2.4.1 validate expand-replayability --strict
+# Change 'expand-replayability' is valid
 npx -y @fission-ai/openspec@2.4.1 validate add-playable-web-game --strict
 # Change 'add-playable-web-game' is valid
 ```
 
-### `npm test` 分布（47 项）
+### `npm test` 分布（59 项）
 
 | 文件 | 数量 | 覆盖内容 |
 | --- | --- | --- |
 | `tests/core.test.js` | 10 | 10 件遗物精确数据、三项升级表、购买扣款/余额不足/满级、债务分次/一次还清、默认存档、规范化、持久化/损坏备份/重置/无存储回退、RNG 可复现、i18n 键一致 |
 | `tests/mapgen.test.js` | 11 | 64×40/32px 尺寸、引导种子确定性/内容/十种遗物/引导首局安全距离、40 个随机种子连通与净空、同种子一致/不同种子差异、未知遗物保底与概率、区域分类、封闭战利品判不可达、无重叠 |
 | `tests/dive.test.js` | 26 | 声呐揭示/冷却/半径升级/范围外隐藏、邻近与灯光锥形发现、传说事件、打捞/超距/自动目标/容量/机械臂升级/移动取消、移动/惯性/朝向、氧气与推进耗氧/冷却/归零失败、撞岩/边界/归零、鮟鱇鱼预警/开灯关灯/撕咬无敌/完整五态循环/噪声调查/推进噪声、区域外返航/圈内上浮冻结/失败结果/结束冻结/预警阈值 |
+| `tests/expansion.test.js` | 12 | 工具目录/购买/库存上限、旧存档规范化、三海域模板/编成/补给站、三海域各 20 种子连通与净空、引导地图完整、补给站恢复/上限/上浮拒绝/声呐标记、DiveSim 工具/诱饵/冷却/空满拒绝、诱饵引开鮟鱇鱼、守卫 30 伤害与领地脱战、水母蓄能/命中/躲避/关灯触发、多生物噪声与水母上浮冻结 |
 
-### E2E 套件（6 套件 30 步）
+### E2E 套件（7 套件 38 步）
 
 | 套件 | 步骤数 | 关键断言 |
 | --- | --- | --- |
@@ -52,7 +56,8 @@ npx -y @fission-ai/openspec@2.4.1 validate add-playable-web-game --strict
 | 3. Touch landscape 844×390 | 4 | 触屏模式/菜单适配、CDP 摇杆拖拽、按钮动作与自动打捞、返航 + 紧凑结果页按钮在视口内 |
 | 4. Touch portrait 390×844 | 2 | 无横向溢出/开始按钮可见、横屏提示 + 控件不越界/不遮挡、触屏灯按钮 |
 | 5. Visual tour 1280×720 | 5 | 沉船声呐、未知遗物警报、关灯、鮟鱇鱼追逐/咬伤、追逐中暂停 |
-| 6. Network & resource integrity | 1 | 224 个请求全部同源、0 外部请求、0 失败请求、无音频/字体文件请求、核心资源均已请求 |
+| 6. Expansion 可玩性与 2.5D | 8 | 电影化开关、首局解锁、海域选择持久化、补给架购买、藻冢下潜（4 水母/工具/海床）、水母蓄能→15 伤害、`1/2/3` 工具与空库存拒绝、补给站 `G` 一次性恢复/上限/隐藏、结算写回工具与统计、晶渊守卫 30 伤害/专属警报 |
+| 7. Network & resource integrity | 1 | 288 个请求全部同源、0 外部请求、0 失败请求、无音频/字体文件请求、核心资源均已请求 |
 
 ## 能力规格 → 验证映射
 
@@ -67,7 +72,7 @@ npx -y @fission-ai/openspec@2.4.1 validate add-playable-web-game --strict
 | `presentation-and-audio` | E2E 视觉巡游截图与 HUD 类断言；网络检查确认无外部音频/图片/字体；离屏静态层与 DPR 上限实现于 `renderer.js` |
 | `static-web-delivery` | 零依赖静态服务器；E2E 全部经 HTTP 静态托管；网络套件；GitHub Pages API + `r.jina.ai` + Microlink 外部渲染确认公网 |
 
-## 截图清单（`docs/screenshots/`）
+## 截图清单（`docs/screenshots/`，共 29 张）
 
 | 文件 | 内容 |
 | --- | --- |
@@ -92,7 +97,14 @@ npx -y @fission-ai/openspec@2.4.1 validate add-playable-web-game --strict
 | `18-touch-result.png` | 横屏紧凑结算：两列布局、按钮全部可见 |
 | `19-mobile-menu-portrait.png` | 390×844 竖屏主菜单 |
 | `20-mobile-dive-portrait.png` | 竖屏下潜：横屏提示、摇杆按钮、教学与提示互不遮挡 |
-| `21-public-page.png` | 公网 `https://alunapp.cn/abyss-salvage-inc/` 外部无头浏览器渲染截图（Microlink） |
+| `21-public-page.png` | 公网 `https://alunapp.cn/abyss-salvage-inc/` 外部无头浏览器渲染截图（Microlink，将在扩展版本发布后更新为新主菜单） |
+| `22-kelp-start.png` | 藻冢迷宫下潜起始：翡翠调色板、体积光柱、补给站、水母与工具带 |
+| `23-kelp-jelly-charge.png` | 电光水母蓄能预警：伞盖变琥珀、电弧、100px 放电圈、警报与 `!` |
+| `24-kelp-tools-decoy.png` | `1/2/3` 工具使用后的 HUD：诱饵激活、空库存角标与声呐诱饵警报 |
+| `25-kelp-supply-station.png` | 进入补给站 86px：`G` 提示、绿色补给按钮与站点灯环 |
+| `26-kelp-supplied.png` | 补给完成后：船体/氧气/诱饵恢复、站点熄灭、按钮隐藏 |
+| `27-crystal-warden.png` | 晶渊遗境：遗迹守卫（重甲双钳）追逐、专属红色警报与脱战提示 |
+| `28-upgrades-supply-rack.png` | 装备库“补给架”：三工具卡、价格、库存与购买按钮 |
 
 ## 公网发布验证
 
@@ -105,8 +117,21 @@ npx -y @fission-ai/openspec@2.4.1 validate add-playable-web-game --strict
 | 外部浏览器渲染（Microlink） | 2560×1440 截图确认主菜单、Canvas 场景、资产面板与入口按钮全部渲染正确，见 `21-public-page.png` |
 | 本地直连说明 | 开发机网络使用 TUN 代理，无法直连 `alunapp.cn` 的自定义域名（`github.io` 301 指向该域名）；因此公网渲染用外部无头浏览器服务确认，本地 Playwright 验收在相同静态产物的同源服务器上完成 |
 
+## 扩展验收（`expand-replayability`）
+
+| 新能力 | 规格状态 | 自动化 / 截图证据 |
+| --- | --- | --- |
+| `biome-variety` 三海域 | ✅ | `tests/expansion.test.js`：模板差异、三海域各 20 种子连通、编成（0/4/2 水母、anglerfish/anglerfish/warden、2 补给站、晶渊 ≥2 晶体）、同种子同海域可复现、旧存档默认 `sulfur_rift`；E2E 套件 6：首局锁定其余海域、首局后解锁、选择藻冢→刷新保留→下潜使用对应海图、晶渊下潜主威胁为守卫；截图 `22/23/27` |
+| `creature-variety` 三类生物 | ✅ | 单测：守卫 30 伤害/1.5s 无敌/领地 330px 脱战、水母 0.9s 蓄能/15 伤害/100px 可躲避/关灯 75px 触发/不响应噪声/上浮冻结；E2E：水母蓄能警报→hull 85（15 伤害）→冷却、守卫追逐警报含“遗迹守卫”且咬伤使 hull ≤70；截图 `23/27` |
+| `expedition-tools` 三种工具 | ✅ | 单测：目录/价格/上限 3/余额不足/满库存、`useTool` 氧气 +50/维修 +35/满拒绝/空拒绝/诱饵 7s 到期与仅 1 个限制、诱饵引开追逐者后丢失；E2E：补给架真实购买扣款（¥2,000→¥1,630，库存 1/1/1）、`1/2/3` 真实键盘使用、空库存与点击空按钮拒绝、结算写回库存（0/0/1）与累计使用次数 3、刷新/中途刷新语义沿用原结算边界 |
+| `supply-stations` 局内补给站 | ✅ | 单测：每图 2 个、距出生点 >300px、岩石 80px 净空、效果/上限/一次性/上浮拒绝/声呐 `supply` 标记/统计；E2E：进入 86px 出现 `G` 提示与补给按钮、按 `G` 后 hull=100（+15 达上限）、O2 > +30、诱饵 0→1、站点 used、按钮隐藏、再次按 `G` 无效；结算统计补给 1 次并写入永久统计；截图 `25/26` |
+| `cinematic-depth-visual` 2.5D 立体视觉 | ✅ | 实现并截图走查：浮雕挤出（礁石/沉船/遗迹/平台/补给站）、半分辨率 Bloom（上限 960×540）、三海域调色板与海床焦散、体积光柱与尘埃、潜艇/守卫/水母/诱饵高光投影；主菜单 CSS 3D 面板、立体标题、潜艇/龙门吊体积光影与鼠标视差；设置 `电影化特效` 开关实测联动 `save/renderer/menuRenderer`；E2E 三视口布局回归通过；截图 `01/08/09/11/22–28` |
+
+**扩展后结果**：`npm test` 59/59；`npm run test:e2e` 7 套件/38 步/288 同源请求，0 外部/失败请求；`openspec validate expand-replayability --strict` 与 `add-playable-web-game --strict` 均 valid。
+
 ## 尚未覆盖 / 后续事项
 
 - 真实玩家试玩与数据指标（平均单局时长、第二局开始率、升级/遗物偏好）尚未采集；当前平衡严格按 GDD 基准值。
 - GDD P2 与随机事件、保险、主动战斗、额外海域/潜艇/遗物均不在本次范围。
-- OpenSpec 变更 `add-playable-web-game` 待用户确认后归档（`openspec archive add-playable-web-game`），将 8 份能力规格同步进主规格库。
+- OpenSpec 两个变更（`add-playable-web-game` 41/41、`expand-replayability` 31/31）均已实现，待审阅确认后按顺序归档，将 13 份能力规格同步进主规格库。
+- 扩展的海域/生物/工具/补给站数值与 2.5D 视觉效果尚未经过真实玩家试玩与性能基准采集；2.5D 是“看起来像 3D”的电影化渲染，不是真 3D 可旋转视角。
